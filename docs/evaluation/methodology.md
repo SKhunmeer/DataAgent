@@ -1,7 +1,8 @@
 # DataSentinel evaluation methodology
 
-Status: deterministic offline evaluation infrastructure is implemented. No AI model has
-been evaluated and this repository does not contain the investigation engine.
+Status: deterministic offline evaluation and a live evaluation runner are implemented. A
+live model result is only established by an actual run with configured provider credentials;
+orchestration tests using fakes are not model evaluations.
 
 ## Purpose and boundary
 
@@ -94,7 +95,7 @@ pricing from model names. Reports include dataset/evaluator/taxonomy versions, t
 scenario-level outcomes, failed/missing IDs, and reasons for unavailable metrics. Fix
 `--evaluated-at` to make JSON output deterministic for identical inputs.
 
-## Running an evaluation
+## Running an offline evaluation
 
 From `backend/`:
 
@@ -108,14 +109,16 @@ python -m app.evaluation.runner \
 ```
 
 The loader validates both versioned JSON files before scoring. Invalid input exits with
-status 2. It does not fabricate missing predictions or measurements.
+status 2. It does not fabricate missing predictions or measurements. For model-backed
+evaluation, see [the live runner guide](live-runner.md).
 
 ## Future integrations and limitations
 
-A future LangGraph workflow and a single-prompt baseline can both adapt outputs to the same
-`EvaluationPrediction` contract. Their adapters must supply only a projected context and
-must never pass ground truth, expected evidence IDs, or explanations to the model. This
-repository has no model predictions, so it makes no accuracy, latency, or cost claims.
+The production LangGraph workflow adapts outputs to the same `EvaluationPrediction`
+contract. The live runner passes only each validated scenario `InvestigationContext` to the
+production service; it never passes ground truth, expected evidence IDs, or explanations to
+the model. Live model metrics must be taken only from a report produced by the live runner.
+Fake-provider tests are not accuracy, latency, or cost evidence.
 
 Ten hand-authored synthetic scenarios are a development set, not a representative benchmark
 or independent expert-labelled corpus. Deterministic scores cannot establish semantic
