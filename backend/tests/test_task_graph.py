@@ -28,9 +28,7 @@ def test_duplicate_dependency_is_counted_once() -> None:
         ([("a", ["b"]), ("b", ["a"])], "dependency_cycle"),
     ],
 )
-def test_invalid_task_graphs_are_rejected(
-    tasks: list[tuple[str, list[str]]], code: str
-) -> None:
+def test_invalid_task_graphs_are_rejected(tasks: list[tuple[str, list[str]]], code: str) -> None:
     with pytest.raises(AppError) as exc_info:
         validate_task_definitions(tasks)
     assert exc_info.value.status_code == 422

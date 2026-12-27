@@ -133,9 +133,7 @@ async def ingest_run(
             )
 
     tasks_result = await session.execute(
-        scoped_select(PipelineTask, organization_id).where(
-            PipelineTask.pipeline_id == pipeline.id
-        )
+        scoped_select(PipelineTask, organization_id).where(PipelineTask.pipeline_id == pipeline.id)
     )
     tasks_by_external_id = {task.external_task_id: task for task in tasks_result.scalars()}
 

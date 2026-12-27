@@ -184,9 +184,7 @@ async def test_lifespan_shutdown_waits_for_in_flight_job(
         await release.wait()
 
     real_build = runner.build_worker
-    monkeypatch.setattr(
-        runner, "build_worker", lambda: real_build({"slow_job": slow_handler})
-    )
+    monkeypatch.setattr(runner, "build_worker", lambda: real_build({"slow_job": slow_handler}))
 
     organization_id = await _make_organization()
     job_id: UUID | None = None
@@ -372,6 +370,42 @@ async def test_lease_expiry_recovers_job_from_interrupted_worker(
     assert ran == [job_id]
 
 
+async def test_long_running_handler_keeps_lease_and_blocks_other_worker(
+    migrated_database: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "job_lease_seconds", 0.3)
+
+    organization_id = await _make_organization()
+    job_id = await _create_job(organization_id, "long_job", max_attempts=2)
+    started = asyncio.Event()
+
+    async def slow_handler(_session, _job: Job) -> None:
+        started.set()
+        await asyncio.sleep(0.9)  # runs three times longer than the lease
+
+    stolen: list[UUID] = []
+
+    async def other_handler(_session, job: Job) -> None:
+        stolen.append(job.id)
+
+    worker_a = build_worker({"long_job": slow_handler}, worker_id="worker-a")
+    worker_b = build_worker({"long_job": other_handler}, worker_id="worker-b")
+
+    task_a = asyncio.create_task(worker_a.process_next())
+    await asyncio.wait_for(started.wait(), timeout=3)
+    while not task_a.done():
+        # The heartbeat keeps the lease fresh, so worker B must never claim the job.
+        await worker_b.process_next()
+        await asyncio.sleep(0.1)
+
+    assert await task_a is True
+    assert stolen == []
+    job = await _load_job(job_id)
+    assert job.status == "succeeded"
+    assert job.attempts == 1
+
+
 async def test_cancelled_worker_leaves_job_recoverable_after_lease(
     migrated_database: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -499,9 +533,7 @@ async def test_worker_and_pipeline_metrics_from_live_worker(
     async def handler(_session, _job: Job) -> None:
         return None
 
-    monkeypatch.setattr(
-        runner, "build_worker", lambda: real_build({"metrics_job": handler})
-    )
+    monkeypatch.setattr(runner, "build_worker", lambda: real_build({"metrics_job": handler}))
     organization_id = await _make_organization()
     async with app.router.lifespan_context(app):
         job_id = await _create_job(organization_id, "metrics_job")
@@ -517,8 +549,7 @@ async def test_worker_and_pipeline_metrics_from_live_worker(
     second = await client.get("/metrics")
     assert second.status_code == 200
     assert (
-        'datasentinel_http_requests_total{method="GET",path="/metrics",status="200"}'
-        in second.text
+        'datasentinel_http_requests_total{method="GET",path="/metrics",status="200"}' in second.text
     )
 
 
@@ -539,9 +570,7 @@ async def test_pipeline_run_transitions_end_to_end(client: AsyncClient) -> None:
     )
     assert created.status_code == 201, created.text
     pipeline_id = created.json()["id"]
-    task_names = {
-        task["id"]: task["external_task_id"] for task in created.json()["tasks"]
-    }
+    task_names = {task["id"]: task["external_task_id"] for task in created.json()["tasks"]}
     runs_path = f"{PIPELINES_PATH}/{pipeline_id}/runs"
 
     def by_task(body: dict) -> dict[str, dict]:
@@ -640,7 +669,9 @@ async def test_pipeline_run_transitions_end_to_end(client: AsyncClient) -> None:
         assert run is not None
         assert run.status == "running"
         task_rows = (
-            await session.execute(select(TaskRun).where(TaskRun.pipeline_run_id == run.id))
-        ).scalars().all()
+            (await session.execute(select(TaskRun).where(TaskRun.pipeline_run_id == run.id)))
+            .scalars()
+            .all()
+        )
         assert len(task_rows) == 4
         assert sorted(row.try_number for row in task_rows) == [1, 1, 1, 2]

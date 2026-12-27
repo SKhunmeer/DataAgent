@@ -94,9 +94,7 @@ async def fail_job(
 ) -> bool:
     """Record a failed attempt and return True when the job is queued for a retry."""
     settings = get_settings()
-    backoff = (
-        backoff_seconds if backoff_seconds is not None else settings.job_retry_backoff_seconds
-    )
+    backoff = backoff_seconds if backoff_seconds is not None else settings.job_retry_backoff_seconds
     now = now or _utcnow()
     job.locked_by = None
     job.locked_at = None

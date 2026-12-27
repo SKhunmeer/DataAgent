@@ -3,8 +3,10 @@ import logging
 import os
 import socket
 from collections.abc import Awaitable, Callable
-from uuid import uuid4
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import get_settings
@@ -51,9 +53,7 @@ class JobWorker:
         worker_id: str | None = None,
         session_factory: async_sessionmaker[AsyncSession] = SessionLocal,
     ) -> None:
-        self.worker_id = (
-            worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
-        )
+        self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
         self.handlers = dict(handlers)
         self._session_factory = session_factory
 
@@ -87,8 +87,17 @@ class JobWorker:
             return True
 
         try:
-            async with self._session_factory() as handler_session:
-                await handler(handler_session, job)
+            done = asyncio.Event()
+            lease = get_settings().job_lease_seconds
+            heartbeat_task = asyncio.create_task(
+                self._heartbeat(job_id, max(0.05, lease / 3), done)
+            )
+            try:
+                async with self._session_factory() as handler_session:
+                    await handler(handler_session, job)
+            finally:
+                done.set()
+                await heartbeat_task
         except Exception as exc:
             logger.exception(
                 "Job handler failed",
@@ -107,15 +116,40 @@ class JobWorker:
             )
         return True
 
+    async def _heartbeat(self, job_id: UUID, interval: float, done: asyncio.Event) -> None:
+        """Extend the job lease while the handler runs, so another worker cannot take it."""
+        while not done.is_set():
+            try:
+                await asyncio.wait_for(done.wait(), timeout=interval)
+                return
+            except TimeoutError:
+                pass
+            try:
+                async with self._session_factory() as session:
+                    await session.execute(
+                        update(Job)
+                        .where(
+                            Job.id == job_id,
+                            Job.status == "running",
+                            Job.locked_by == self.worker_id,
+                        )
+                        .values(locked_at=datetime.now(UTC))
+                    )
+                    await session.commit()
+            except Exception:
+                logger.warning(
+                    "Could not extend job lease",
+                    extra={"event": "job.heartbeat_failed", "job_id": str(job_id)},
+                    exc_info=True,
+                )
+
     async def _fail(self, job_id: object, job_type: str, error: str) -> None:
         retried = False
         async with self._session_factory() as session:
             stored = await session.get(Job, job_id)
             if stored is not None:
                 retried = await job_service.fail_job(session, stored, error)
-        metric = (
-            "datasentinel_jobs_retried_total" if retried else "datasentinel_jobs_failed_total"
-        )
+        metric = "datasentinel_jobs_retried_total" if retried else "datasentinel_jobs_failed_total"
         metrics.incr(metric, job_type=job_type)
         logger.warning(
             "Job attempt failed",

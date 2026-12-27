@@ -223,9 +223,7 @@ async def test_ingest_run_enforces_uniqueness_and_single_active_run(client: Asyn
     assert first.status_code == 201
     run_id = first.json()["id"]
 
-    second_active = await client.post(
-        runs_path, json={"external_run_id": "r2", "status": "queued"}
-    )
+    second_active = await client.post(runs_path, json={"external_run_id": "r2", "status": "queued"})
     assert second_active.status_code == 409
     assert second_active.json()["error"]["code"] == "active_run_exists"
 
@@ -235,9 +233,7 @@ async def test_ingest_run_enforces_uniqueness_and_single_active_run(client: Asyn
     assert finished.json()["id"] == run_id
     assert finished.json()["status"] == "success"
 
-    queued_again = await client.post(
-        runs_path, json={"external_run_id": "r2", "status": "queued"}
-    )
+    queued_again = await client.post(runs_path, json={"external_run_id": "r2", "status": "queued"})
     assert queued_again.status_code == 201
 
 
@@ -265,5 +261,55 @@ async def test_ingest_run_rejects_unknown_task_and_bad_status(client: AsyncClien
     retry = await client.post(
         runs_path,
         json={"external_run_id": "r1", "status": "failed"},
-        )
+    )
     assert retry.status_code == 201, retry.text
+
+
+async def test_ingest_run_update_returns_all_task_runs(client: AsyncClient) -> None:
+    await _register(client, "owner@example.com", "Acme Data")
+    pipeline = await _create_pipeline(client)
+    task_names = {task["id"]: task["external_task_id"] for task in pipeline["tasks"]}
+    runs_path = f"{PIPELINES_PATH}/{pipeline['id']}/runs"
+
+    created = await client.post(
+        runs_path,
+        json={
+            "external_run_id": "r1",
+            "status": "queued",
+            "tasks": [
+                {"external_task_id": "extract", "status": "queued"},
+                {"external_task_id": "transform", "status": "queued"},
+                {"external_task_id": "load", "status": "queued"},
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    run_id = created.json()["id"]
+    assert len(created.json()["task_runs"]) == 3
+
+    # The update sends only two task runs. The response must still list all three.
+    updated = await client.post(
+        runs_path,
+        json={
+            "external_run_id": "r1",
+            "status": "running",
+            "tasks": [
+                {"external_task_id": "extract", "status": "success"},
+                {"external_task_id": "transform", "status": "running"},
+            ],
+        },
+    )
+    assert updated.status_code == 201, updated.text
+    body = updated.json()
+    assert body["id"] == run_id
+    assert body["status"] == "running"
+    assert len(body["task_runs"]) == 3
+    statuses = {task_names[task["pipeline_task_id"]]: task["status"] for task in body["task_runs"]}
+    assert statuses == {"extract": "success", "transform": "running", "load": "queued"}
+
+    fetched = await client.get(f"{PIPELINES_PATH}/{pipeline['id']}/runs/{run_id}")
+    assert fetched.status_code == 200
+    fetched_statuses = {
+        task_names[task["pipeline_task_id"]]: task["status"] for task in fetched.json()["task_runs"]
+    }
+    assert fetched_statuses == statuses

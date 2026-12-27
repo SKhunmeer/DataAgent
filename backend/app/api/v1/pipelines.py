@@ -84,9 +84,7 @@ async def get_pipeline(
     pipeline = await get_organization_resource(
         session, Pipeline, pipeline_id, context.organization.id
     )
-    tasks = await pipeline_service.get_pipeline_tasks(
-        session, context.organization.id, pipeline_id
-    )
+    tasks = await pipeline_service.get_pipeline_tasks(session, context.organization.id, pipeline_id)
     return PipelineDetailOut(
         **_pipeline_out(pipeline),
         tasks=tasks,  # type: ignore[arg-type]
