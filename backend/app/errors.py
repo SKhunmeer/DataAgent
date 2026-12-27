@@ -40,3 +40,15 @@ class NotFoundError(AppError):
 class ConflictError(AppError):
     status_code = 409
     code = "conflict"
+
+
+class InvalidTransitionError(AppError):
+    status_code = 409
+    code = "invalid_status_transition"
+
+
+class PermanentJobError(AppError):
+    """A job cannot succeed on retry because of a permanent data problem."""
+
+    status_code = 422
+    code = "permanent_job_failure"

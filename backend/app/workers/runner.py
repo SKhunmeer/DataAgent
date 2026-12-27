@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import get_settings
 from app.db.session import SessionLocal
+from app.errors import PermanentJobError
 from app.models.audit import Job
 from app.observability.metrics import metrics
 from app.services import jobs as job_service
@@ -26,8 +27,12 @@ _WAKEUP_SLICE_SECONDS = 1.0
 
 
 def _default_handlers() -> dict[str, JobHandler]:
-    # Job type handlers register here as each workflow is built.
-    return {}
+    from app.workers.handlers.incidents import (
+        PIPELINE_FAILURE_EVENT_JOB,
+        handle_pipeline_failure_event,
+    )
+
+    return {PIPELINE_FAILURE_EVENT_JOB: handle_pipeline_failure_event}
 
 
 def build_worker(
@@ -98,6 +103,17 @@ class JobWorker:
             finally:
                 done.set()
                 await heartbeat_task
+        except PermanentJobError as exc:
+            logger.warning(
+                "Job failed permanently; retries will not help",
+                extra={
+                    "event": "job.permanent_failure",
+                    "job_id": str(job_id),
+                    "job_type": job_type,
+                    "reason": exc.code,
+                },
+            )
+            await self._fail(job_id, job_type, f"{type(exc).__name__}: {exc}", retry=False)
         except Exception as exc:
             logger.exception(
                 "Job handler failed",
@@ -157,13 +173,22 @@ class JobWorker:
                     exc_info=True,
                 )
 
-    async def _fail(self, job_id: UUID, job_type: str, error: str) -> None:
+    async def _fail(
+        self, job_id: UUID, job_type: str, error: str, *, retry: bool = True
+    ) -> None:
         retried: bool | None = False
         async with self._session_factory() as session:
             stored = await session.get(Job, job_id)
             if stored is None:
                 return
-            retried = await job_service.fail_job(session, stored, error, worker_id=self.worker_id)
+            if not retry:
+                retried = await job_service.fail_job(
+                    session, stored, error, worker_id=self.worker_id, force_terminal=True
+                )
+            else:
+                retried = await job_service.fail_job(
+                    session, stored, error, worker_id=self.worker_id
+                )
         if retried is None:
             logger.warning(
                 "Job failure update skipped because lease ownership was lost",

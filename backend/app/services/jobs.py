@@ -158,6 +158,7 @@ async def fail_job(
     worker_id: str | None = None,
     backoff_seconds: float | None = None,
     now: datetime | None = None,
+    force_terminal: bool = False,
 ) -> bool | None:
     """Record a failed attempt.
 
@@ -168,7 +169,7 @@ async def fail_job(
     settings = get_settings()
     backoff = backoff_seconds if backoff_seconds is not None else settings.job_retry_backoff_seconds
     now = now or _utcnow()
-    should_retry = job.attempts < job.max_attempts
+    should_retry = not force_terminal and job.attempts < job.max_attempts
     values: dict[str, object] = {
         "locked_by": None,
         "locked_at": None,

@@ -1,0 +1,160 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Response, status
+
+from app.auth.dependencies import CurrentContext, SessionDep, require_roles
+from app.errors import AppError
+from app.models.incident import INCIDENT_SEVERITIES, INCIDENT_STATUSES
+from app.schemas.incidents import (
+    EvidenceCreateRequest,
+    EvidenceOut,
+    IncidentCreateRequest,
+    IncidentDetailOut,
+    IncidentOut,
+    IncidentPage,
+    IncidentStatusChangeRequest,
+    IncidentUpdateRequest,
+)
+from app.services import incidents as incident_service
+from app.services.auth import SessionContext
+
+router = APIRouter(prefix="/incidents", tags=["incidents"])
+
+WriteContext = Annotated[SessionContext, Depends(require_roles("owner", "admin"))]
+
+
+@router.post("", response_model=IncidentOut, status_code=status.HTTP_201_CREATED)
+async def create_incident(
+    payload: IncidentCreateRequest,
+    context: WriteContext,
+    session: SessionDep,
+    response: Response,
+) -> IncidentOut:
+    incident, created = await incident_service.create_incident(
+        session,
+        context.organization.id,
+        payload,
+        actor_id=context.user.id,
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return IncidentOut.from_model(incident)
+
+
+@router.get("", response_model=IncidentPage)
+async def list_incidents(
+    context: CurrentContext,
+    session: SessionDep,
+    incident_status: str | None = Query(default=None, alias="status"),
+    severity: str | None = None,
+    pipeline_id: UUID | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> IncidentPage:
+    if incident_status is not None and incident_status not in INCIDENT_STATUSES:
+        raise AppError("Invalid status filter.", code="invalid_status", status_code=422)
+    if severity is not None and severity not in INCIDENT_SEVERITIES:
+        raise AppError("Invalid severity filter.", code="invalid_severity", status_code=422)
+    items, total = await incident_service.list_incidents(
+        session,
+        context.organization.id,
+        status=incident_status,
+        severity=severity,
+        pipeline_id=pipeline_id,
+        created_from=created_from,
+        created_to=created_to,
+        limit=limit,
+        offset=offset,
+    )
+    return IncidentPage(
+        items=[IncidentOut.from_model(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{incident_id}", response_model=IncidentDetailOut)
+async def get_incident(
+    incident_id: UUID,
+    context: CurrentContext,
+    session: SessionDep,
+) -> IncidentDetailOut:
+    incident = await incident_service.get_incident(session, context.organization.id, incident_id)
+    evidence = await incident_service.list_evidence(
+        session, context.organization.id, incident_id
+    )
+    return IncidentDetailOut(
+        **IncidentOut.from_model(incident).model_dump(),
+        evidence=[EvidenceOut.model_validate(item) for item in evidence],
+    )
+
+
+@router.patch("/{incident_id}", response_model=IncidentOut)
+async def update_incident(
+    incident_id: UUID,
+    payload: IncidentUpdateRequest,
+    context: WriteContext,
+    session: SessionDep,
+) -> IncidentOut:
+    incident = await incident_service.update_incident(
+        session,
+        context.organization.id,
+        incident_id,
+        payload,
+        actor_id=context.user.id,
+    )
+    return IncidentOut.from_model(incident)
+
+
+@router.post("/{incident_id}/status", response_model=IncidentOut)
+async def change_status(
+    incident_id: UUID,
+    payload: IncidentStatusChangeRequest,
+    context: WriteContext,
+    session: SessionDep,
+) -> IncidentOut:
+    incident = await incident_service.change_incident_status(
+        session,
+        context.organization.id,
+        incident_id,
+        payload.status,
+        actor_id=context.user.id,
+        actor_role=context.membership.role,
+    )
+    return IncidentOut.from_model(incident)
+
+
+@router.get("/{incident_id}/evidence", response_model=list[EvidenceOut])
+async def list_evidence(
+    incident_id: UUID,
+    context: CurrentContext,
+    session: SessionDep,
+) -> list[EvidenceOut]:
+    items = await incident_service.list_evidence(session, context.organization.id, incident_id)
+    return [EvidenceOut.model_validate(item) for item in items]
+
+
+@router.post(
+    "/{incident_id}/evidence",
+    response_model=EvidenceOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def attach_evidence(
+    incident_id: UUID,
+    payload: EvidenceCreateRequest,
+    context: WriteContext,
+    session: SessionDep,
+) -> EvidenceOut:
+    item, _created = await incident_service.attach_evidence(
+        session,
+        context.organization.id,
+        incident_id,
+        payload,
+        actor_id=context.user.id,
+    )
+    return EvidenceOut.model_validate(item)

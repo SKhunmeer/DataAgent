@@ -7,7 +7,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Text,
-    UniqueConstraint,
     func,
     text,
 )
@@ -28,6 +27,7 @@ INCIDENT_STATUSES = (
     "needs_attention",
     "closed",
 )
+INCIDENT_SEVERITIES = ("low", "medium", "high", "critical")
 
 
 class Incident(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
@@ -50,10 +50,13 @@ class Incident(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(Text, nullable=False, default="new", server_default="new")
     source: Mapped[str] = mapped_column(Text, nullable=False)
     external_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    failure_classification: Mapped[str | None] = mapped_column(Text, nullable=True)
     opened_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     metadata_: Mapped[dict] = mapped_column(
         "metadata", JSONB, nullable=False, default=dict, server_default="{}"
     )
@@ -65,6 +68,8 @@ class Incident(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
             name="status_allowed",
         ),
         CheckConstraint("severity IN ('low','medium','high','critical')", name="severity_allowed"),
+        Index("ix_incidents_organization_id", "organization_id"),
+        Index("ix_incidents_organization_id_severity", "organization_id", "severity"),
         Index(
             "ix_incidents_organization_id_status_created_at",
             "organization_id",
@@ -76,6 +81,23 @@ class Incident(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
             "organization_id",
             "pipeline_id",
             text("created_at DESC"),
+        ),
+        # Dedupe automatic failure events. A run may fail without a task row; when a task is
+        # known we dedupe per failed task to avoid collapsing distinct task failures.
+        Index(
+            "uq_incidents_org_run_no_task",
+            "organization_id",
+            "pipeline_run_id",
+            unique=True,
+            postgresql_where=text("pipeline_run_id IS NOT NULL AND failed_task_run_id IS NULL"),
+        ),
+        Index(
+            "uq_incidents_org_run_task",
+            "organization_id",
+            "pipeline_run_id",
+            "failed_task_run_id",
+            unique=True,
+            postgresql_where=text("pipeline_run_id IS NOT NULL AND failed_task_run_id IS NOT NULL"),
         ),
     )
 
@@ -90,6 +112,7 @@ class EvidenceItem(UUIDPkMixin, TenantMixin, CreatedAtMixin, Base):
         UUID(as_uuid=True), ForeignKey("investigation_sessions.id"), nullable=True
     )
     evidence_type: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(Text, nullable=False)
     source_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     title: Mapped[str] = mapped_column(Text, nullable=False)
@@ -100,7 +123,16 @@ class EvidenceItem(UUIDPkMixin, TenantMixin, CreatedAtMixin, Base):
 
     __table_args__ = (
         Index("ix_evidence_items_incident_id_evidence_type", "incident_id", "evidence_type"),
+        Index("ix_evidence_items_incident_id_created_at", "incident_id", "created_at"),
         Index("ix_evidence_items_organization_id", "organization_id"),
+        Index(
+            "uq_evidence_items_organization_incident_evidence_key",
+            "organization_id",
+            "incident_id",
+            "evidence_key",
+            unique=True,
+            postgresql_where=text("evidence_key IS NOT NULL"),
+        ),
     )
 
 
@@ -138,9 +170,6 @@ class LineageEdge(UUIDPkMixin, TenantMixin, CreatedAtMixin, Base):
     )
 
     __table_args__ = (
-        UniqueConstraint(
-            "organization_id", "source_type", "source_key", "target_type", "target_key", "edge_type"
-        ),
         Index(
             "ix_lineage_edges_organization_id_source_key",
             "organization_id",

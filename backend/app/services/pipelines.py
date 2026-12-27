@@ -5,14 +5,48 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import AppError, ConflictError, NotFoundError
+from app.models.audit import Job
 from app.models.pipeline import Pipeline, PipelineRun, PipelineTask, TaskRun
 from app.schemas.pipeline import (
     ACTIVE_RUN_STATUSES,
     PipelineCreateRequest,
     PipelineRunCreateRequest,
 )
+from app.services import jobs as job_service
+from app.services.incidents import FAILED_RUN_STATUSES
 from app.services.task_graph import topological_order, validate_task_definitions
 from app.services.tenant import get_organization_resource, scoped_select
+from app.workers.handlers.incidents import PIPELINE_FAILURE_EVENT_JOB
+from app.workers.queue import enqueue_job_safely
+
+
+async def _schedule_failure_event_job(
+    session: AsyncSession, organization_id: UUID, run: PipelineRun
+) -> UUID | None:
+    """Create the durable failure-event job in the same transaction as the run update."""
+    if run.status not in FAILED_RUN_STATUSES:
+        return None
+    payload = {"pipeline_run_id": str(run.id)}
+    pending = await session.execute(
+        select(Job.id)
+        .where(
+            Job.organization_id == organization_id,
+            Job.job_type == PIPELINE_FAILURE_EVENT_JOB,
+            Job.status.in_(("queued", "running")),
+            Job.payload.contains(payload),
+        )
+        .limit(1)
+    )
+    if pending.scalar_one_or_none() is not None:
+        return None
+    job = await job_service.create_job(
+        session,
+        organization_id=organization_id,
+        job_type=PIPELINE_FAILURE_EVENT_JOB,
+        payload=payload,
+    )
+    await session.flush()
+    return job.id
 
 
 async def create_pipeline(
@@ -189,6 +223,7 @@ async def ingest_run(
             task_run.log_size_bytes = len(log_text.encode())
         task_run.error_summary = item.error_summary
         touched.append(task_run)
+    failure_job_id = await _schedule_failure_event_job(session, organization_id, run)
     try:
         await session.commit()
     except IntegrityError:
@@ -196,6 +231,9 @@ async def ingest_run(
         raise ConflictError(
             "The run conflicts with an existing run.", code="run_conflict"
         ) from None
+    if failure_job_id is not None:
+        # Redis is only a wake-up signal; the DB job row is the source of truth.
+        await enqueue_job_safely(failure_job_id)
     # Server-side onupdate values are expired after an UPDATE; reload the run for the response.
     await session.refresh(run)
     all_task_runs = await session.execute(
