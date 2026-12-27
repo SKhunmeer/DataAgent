@@ -62,12 +62,20 @@ WRITE_ROLES = frozenset({"owner", "admin"})
 SYSTEM_ACTOR = "system:pipeline_failure_detector"
 
 _SECRET_KEY_PATTERN = re.compile(
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key)"
+    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|"
+    r"access[_-]?key|client[_-]?secret|connection[_-]?string)"
 )
 _SECRET_PATTERN = re.compile(
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key)"
+    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|"
+    r"access[_-]?key|client[_-]?secret|connection[_-]?string)"
     r"\s*[:=]\s*[\"']?[^\s\"',;]+"
 )
+_BEARER_PATTERN = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+")
+_PRIVATE_KEY_PATTERN = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL
+)
+_URL_CREDENTIAL_PATTERN = re.compile(r"(?i)(://[^:/\s]+:)[^@/\s]+(@)")
+_AWS_ACCESS_KEY_PATTERN = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _MAX_SNAPSHOT_LENGTH = 500
 _MAX_HISTORICAL_RUNS = 10
 
@@ -88,7 +96,11 @@ def validate_transition(current: str, target: str) -> None:
 
 
 def _redact_text(value: str, max_length: int = _MAX_SNAPSHOT_LENGTH) -> str:
-    redacted = _SECRET_PATTERN.sub("[REDACTED]", value)
+    redacted = _PRIVATE_KEY_PATTERN.sub("[REDACTED_PRIVATE_KEY]", value)
+    redacted = _BEARER_PATTERN.sub(r"\1 [REDACTED]", redacted)
+    redacted = _URL_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]\2", redacted)
+    redacted = _AWS_ACCESS_KEY_PATTERN.sub("[REDACTED_AWS_KEY]", redacted)
+    redacted = _SECRET_PATTERN.sub("[REDACTED]", redacted)
     if len(redacted) > max_length:
         return redacted[:max_length] + "…[truncated]"
     return redacted

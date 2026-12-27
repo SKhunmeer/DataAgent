@@ -124,6 +124,18 @@ async def test_pipeline_failure_creates_incident_and_evidence_automatically(
     assert all("secret-should-be-redacted" not in str(item["data"]) for item in evidence)
     assert all("password=" not in (item["content"] or "") for item in evidence)
 
+    context = await client.get(f"{INCIDENTS_PATH}/{incident['id']}/investigation-context")
+    assert context.status_code == 200
+    body = context.json()
+    assert body["schema_version"] == "1.0"
+    assert body["failed_run"]["items"][0]["status"] == "failed"
+    assert any(item["failed"] for item in body["failed_tasks"]["items"])
+    assert body["historical_runs"]["items"][0]["status"] == "success"
+    assert body["evidence_references"]
+    assert "schema_snapshot" in body["missing_information"]
+    assert "secret-should-be-redacted" not in str(body)
+    assert "password=" not in str(body)
+
     async with SessionLocal() as session:
         actions = (
             await session.execute(

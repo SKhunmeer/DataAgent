@@ -17,8 +17,10 @@ from app.schemas.incidents import (
     IncidentStatusChangeRequest,
     IncidentUpdateRequest,
 )
+from app.schemas.investigation import InvestigationContext
 from app.services import incidents as incident_service
 from app.services.auth import SessionContext
+from app.services.investigation_context import build_investigation_context
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
@@ -137,6 +139,20 @@ async def list_evidence(
 ) -> list[EvidenceOut]:
     items = await incident_service.list_evidence(session, context.organization.id, incident_id)
     return [EvidenceOut.model_validate(item) for item in items]
+
+
+@router.get(
+    "/{incident_id}/investigation-context",
+    response_model=InvestigationContext,
+)
+async def get_investigation_context(
+    incident_id: UUID,
+    context: CurrentContext,
+    session: SessionDep,
+) -> InvestigationContext:
+    return await build_investigation_context(
+        session, context.organization.id, incident_id
+    )
 
 
 @router.post(
