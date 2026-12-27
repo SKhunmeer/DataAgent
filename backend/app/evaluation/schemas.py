@@ -254,7 +254,7 @@ class ScenarioEvaluationResult(StrictModel):
 
 
 class EvaluationReport(StrictModel):
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.1"] = "1.1"
     evaluator_version: str
     dataset_version: str
     root_cause_taxonomy_version: str
