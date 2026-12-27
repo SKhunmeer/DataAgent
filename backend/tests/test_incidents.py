@@ -212,10 +212,12 @@ async def test_evidence_attach_list_redaction_and_idempotency(client: AsyncClien
 
     evidence_payload = {
         "evidence_type": "pipeline_logs",
-        "evidence_key": "log-excerpt-1",
+        "evidence_key": "log-token=dedupe-secret",
         "source": "airflow",
+        "source_ref": "task-password=source-secret",
         "title": "Failure log",
         "content": "ERROR connection to db failed; password=hunter2",
+        "content_ref": "s3://evidence/log.txt?token=content-secret",
         "data": {"token": "s3cr3t", "try": 2},
     }
     first = await client.post(path, json=evidence_payload)
@@ -223,7 +225,9 @@ async def test_evidence_attach_list_redaction_and_idempotency(client: AsyncClien
     item = first.json()
     assert "hunter2" not in item["content"]
     assert "s3cr3t" not in str(item["data"])
-    assert item["evidence_key"] == "log-excerpt-1"
+    assert "dedupe-secret" not in item["evidence_key"]
+    assert "source-secret" not in item["source_ref"]
+    assert "content-secret" not in item["content_ref"]
 
     duplicate = await client.post(path, json=evidence_payload)
     assert duplicate.status_code == 201

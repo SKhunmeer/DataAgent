@@ -308,8 +308,10 @@ async def create_incident(
         ),
         severity=payload.severity,
         status="new",
-        source=source or payload.source,
-        external_ref=payload.external_ref,
+        source=_redact_text(source or payload.source, 100),
+        external_ref=(
+            _redact_text(payload.external_ref, 200) if payload.external_ref is not None else None
+        ),
         error_summary=(
             _redact_text(payload.error_summary, MAX_ERROR_SUMMARY_LENGTH)
             if payload.error_summary is not None
@@ -415,7 +417,9 @@ async def update_incident(
         if field == "metadata":
             incident.metadata_ = _bounded_json(value or {})
         elif field == "title":
-            incident.title = value.strip()
+            incident.title = _redact_text(value.strip(), MAX_TITLE_LENGTH)
+        elif field == "external_ref" and value is not None:
+            incident.external_ref = _redact_text(value, 200)
         elif field in {"description", "error_summary"} and value is not None:
             setattr(incident, field, _redact_text(value, MAX_DESCRIPTION_LENGTH))
         else:
@@ -562,8 +566,13 @@ async def attach_evidence(
         if payload.content is not None
         else None
     )
-    source = payload.source[:120]
+    source = _redact_text(payload.source, 120)
     title = _redact_text(payload.title, 300)
+    evidence_key = (
+        _redact_text(payload.evidence_key, 200) if payload.evidence_key is not None else None
+    )
+    source_ref = _redact_text(payload.source_ref, 300) if payload.source_ref else None
+    content_ref = _redact_text(payload.content_ref, 500) if payload.content_ref else None
     fingerprint = _evidence_fingerprint(
         evidence_type=payload.evidence_type,
         source=source,
@@ -571,7 +580,7 @@ async def attach_evidence(
         content=content,
         data=data,
     )
-    key = payload.evidence_key or fingerprint
+    key = evidence_key or fingerprint
 
     async def _find_duplicate() -> EvidenceItem | None:
         existing = await session.execute(
@@ -609,10 +618,10 @@ async def attach_evidence(
         evidence_type=payload.evidence_type,
         evidence_key=key,
         source=source,
-        source_ref=payload.source_ref[:300] if payload.source_ref else None,
+        source_ref=source_ref,
         title=title,
         content=content,
-        content_ref=payload.content_ref[:500] if payload.content_ref else None,
+        content_ref=content_ref,
         data=data,
         collected_at=payload.collected_at or _utcnow(),
     )
