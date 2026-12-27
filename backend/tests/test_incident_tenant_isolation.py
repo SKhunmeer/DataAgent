@@ -184,11 +184,22 @@ async def test_ai_investigation_route_is_authenticated_tenant_scoped_and_audited
     cross_tenant = await client_b.post(f"{INCIDENTS_PATH}/{incident_id}/investigate")
     assert cross_tenant.status_code == 404
     assert called == []
+    assert (await client_b.get(f"{INCIDENTS_PATH}/{incident_id}/investigations")).status_code == 404
 
     response = await client_a.post(f"{INCIDENTS_PATH}/{incident_id}/investigate")
     assert response.status_code == 200
     assert response.json()["execution_status"] == "failed"
     assert called == [incident_id]
+    listed = await client_a.get(f"{INCIDENTS_PATH}/{incident_id}/investigations")
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    result_id = listed.json()[0]["investigation_id"]
+    detail = await client_a.get(f"{INCIDENTS_PATH}/{incident_id}/investigations/{result_id}")
+    assert detail.status_code == 200
+    assert detail.json()["error_category"] == "provider_unavailable"
+    assert (
+        await client_b.get(f"{INCIDENTS_PATH}/{incident_id}/investigations/{result_id}")
+    ).status_code == 404
     async with SessionLocal() as session:
         entry = (
             await session.execute(

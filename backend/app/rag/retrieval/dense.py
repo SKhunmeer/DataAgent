@@ -1,6 +1,7 @@
 """Exact cosine dense ranking over a tenant- and model-filtered candidate set."""
 
 import math
+from uuid import UUID
 
 from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
 
@@ -36,4 +37,23 @@ def dense_rank(
             final_rank=rank,
         )
         for rank, (chunk, score) in enumerate(scored[:top_k], start=1)
+    ]
+
+
+def merge_dense_candidates(
+    current: list[RetrievalCandidate],
+    batch: list[RetrievalCandidate],
+    *,
+    top_k: int,
+) -> list[RetrievalCandidate]:
+    """Keep a deterministic global top-K while scanning vector batches."""
+    by_id: dict[UUID, RetrievalCandidate] = {item.chunk.id: item for item in current}
+    by_id.update({item.chunk.id: item for item in batch})
+    ordered = sorted(
+        by_id.values(),
+        key=lambda item: (-(item.dense_score or 0.0), str(item.chunk.id)),
+    )[:top_k]
+    return [
+        item.model_copy(update={"dense_rank": rank, "final_rank": rank})
+        for rank, item in enumerate(ordered, start=1)
     ]

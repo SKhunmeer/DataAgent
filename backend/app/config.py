@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,19 @@ class Settings(BaseSettings):
     openai_max_retries: int = Field(default=1, ge=0, le=5)
     openai_retry_backoff_seconds: float = Field(default=0.25, ge=0, le=10)
     ai_investigation_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
+    ai_investigation_concurrency: int = Field(default=4, ge=1, le=100)
+
+    rate_limit_enabled: bool = True
+    rate_limit_fail_open: bool = False
+    auth_rate_limit_requests: int = Field(default=10, ge=1, le=1_000)
+    auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3_600)
+    investigation_rate_limit_requests: int = Field(default=5, ge=1, le=1_000)
+    investigation_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3_600)
+
+    db_pool_size: int = Field(default=10, ge=1, le=100)
+    db_max_overflow: int = Field(default=10, ge=0, le=200)
+    db_pool_timeout_seconds: float = Field(default=30, gt=0, le=300)
+    db_pool_recycle_seconds: int = Field(default=1_800, ge=60, le=86_400)
 
     rag_enabled: bool = False
     rag_embedding_model: str = ""
@@ -30,7 +43,7 @@ class Settings(BaseSettings):
     rag_embedding_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     rag_embedding_max_retries: int = Field(default=1, ge=0, le=5)
     rag_embedding_retry_backoff_seconds: float = Field(default=0.25, ge=0, le=10)
-    rag_dense_candidate_limit: int = Field(default=5_000, ge=1, le=50_000)
+    rag_dense_batch_size: int = Field(default=256, ge=1, le=10_000)
     rag_retrieval_top_k: int = Field(default=12, ge=1, le=100)
     rag_sparse_candidate_limit: int = Field(default=100, ge=1, le=2_000)
     rag_rrf_k: int = Field(default=60, ge=1, le=1_000)
@@ -59,6 +72,12 @@ class Settings(BaseSettings):
     job_max_attempts: int = 3
     job_retry_backoff_seconds: float = 5.0
     job_lease_seconds: int = 60
+
+    @model_validator(mode="after")
+    def production_cookie_requires_tls(self) -> "Settings":
+        if self.app_env.casefold() == "production" and not self.session_cookie_secure:
+            raise ValueError("SESSION_COOKIE_SECURE must be true in production")
+        return self
 
 
 @lru_cache

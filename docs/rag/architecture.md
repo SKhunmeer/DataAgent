@@ -13,9 +13,8 @@ is never represented as direct proof about the current run.
   normalizes text, parses Markdown/HTML/SQL/JSON-like schema documents, and
   computes content and metadata hashes. Ingestion is idempotent for identical
   content, metadata and embedding configuration. Changed input is versioned;
-  stale chunks are removed from search in the same database transaction. A
-  failed re-index marks the source failed and removes old searchable chunks so
-  stale versions cannot silently remain active.
+  replacement occurs transactionally. A failed re-index records an error while
+  retaining the last known-good version and its searchable chunks.
 - `ingestion/chunking/` keeps heading/section-aware parent chunks and smaller
   child chunks. Recursive overlap splitting is used within sections, while SQL,
   code and schema sections retain their type. An optional semantic chunker is
@@ -38,16 +37,18 @@ is never represented as direct proof about the current run.
 
 ## Storage and indexing decision
 
-The configured PostgreSQL instance was checked before implementation and did
-not have the `vector` extension installed. The migration therefore stores
-validated vectors as JSONB and the dense repository performs exact cosine
-ranking over a tenant-scoped candidate set capped by `RAG_DENSE_CANDIDATE_LIMIT`.
-This is a bounded compatibility path, not an approximate-nearest-neighbor
-index, and it is not suitable for large tenant corpora. Enabling pgvector and
-adding an indexed vector column/operator-class migration is a required
-operational follow-up before scaling dense retrieval. PostgreSQL full-text
-search uses a generated `tsvector` column with a GIN index; lexical search is
-available without embedding credentials.
+The configured PostgreSQL instance was checked and did not have the `vector`
+extension installed. Vectors are therefore stored as JSONB. Exact cosine
+ranking uses tenant-filtered, keyset-paged batches and retains only the best
+candidates in application memory. Memory use is bounded by the batch size and
+candidate count, but CPU and database I/O remain O(N); this fallback is safer
+than loading the whole corpus or silently stopping at a fixed row cap, but is
+not the right scaling path for a large corpus. PostgreSQL full-text search uses
+a `tsvector` column with a GIN index and is available without embedding
+credentials. Before scaling dense retrieval, install and verify pgvector in
+the target PostgreSQL environment, add a dimension-specific vector index and
+query implementation, and migrate/re-index existing vectors. No approximate
+index is claimed or configured here.
 
 ## Retrieval and context policy
 
@@ -106,8 +107,8 @@ embedding quality, production retrieval quality or AI diagnosis accuracy.
 
 ## Limitations and follow-up
 
-- Dense retrieval is exact bounded scanning until pgvector is installed and
-  indexed.
+- Dense retrieval is exact, paged O(N) scanning until pgvector is installed
+  and indexed.
 - Reranker interoperability depends on a provider implementing the documented
   compatible HTTP request/response shape; it has not been called here.
 - Semantic chunking is an optional injected strategy, not configured for

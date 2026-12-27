@@ -91,7 +91,9 @@ class StrategyMetrics(StrictRAGModel):
 
 class RAGEvaluationReport(StrictRAGModel):
     report_version: Literal["rag-evaluation-report-v1"] = "rag-evaluation-report-v1"
-    evaluation_mode: Literal["deterministic_test_double"] = "deterministic_test_double"
+    evaluation_mode: Literal[
+        "deterministic_test_double", "postgres_production_path_test_double"
+    ] = "deterministic_test_double"
     dataset_version: str
     evaluator_version: str = RAG_EVALUATOR_VERSION
     evaluated_at: datetime

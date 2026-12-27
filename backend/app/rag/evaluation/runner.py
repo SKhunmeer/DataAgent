@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid5
 
+from sqlalchemy import delete
+
 from app.rag.embeddings.providers.deterministic_test import DeterministicTestEmbeddingProvider
 from app.rag.evaluation.loader import RAGEvaluationDataError, load_retrieval_dataset
 from app.rag.evaluation.metrics import (
@@ -37,6 +39,20 @@ from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
 
 _NAMESPACE = UUID("c4d389cc-03ae-47ee-b19f-2d1ad038d9a1")
 STRATEGIES = ("dense", "sparse", "hybrid", "hybrid_reranked", "mmr")
+
+
+class _DeterministicReranker:
+    async def rerank(self, query, candidates, *, top_n):
+        scored = [
+            (
+                candidate,
+                lexical_score(query, candidate.chunk.content, candidate.chunk.title)
+                + (candidate.dense_score or 0.0),
+            )
+            for candidate in candidates
+        ]
+        scored.sort(key=lambda item: (-item[1], str(item[0].chunk.id)))
+        return scored[:top_n]
 
 
 def _id(value: str) -> UUID:
@@ -259,11 +275,200 @@ async def evaluate_dataset(
     )
 
 
+async def evaluate_postgres_dataset(
+    dataset: RetrievalDataset,
+    session,
+    *,
+    top_k: int = 5,
+    evaluated_at: datetime | None = None,
+) -> RAGEvaluationReport:
+    """Exercise PostgreSQL ingestion/repository/retrieval with deterministic provider doubles."""
+    from app.models.identity import Organization
+    from app.models.knowledge import KnowledgeDocument
+    from app.rag.config import RAGConfig
+    from app.rag.indexing.repository import KnowledgeRepository
+    from app.rag.ingestion.pipeline import IngestionService
+    from app.rag.retrieval.service import RetrievalService
+    from app.rag.schemas import KnowledgeDocumentInput, RetrievalFilter
+
+    if top_k < 1:
+        raise ValueError("top_k must be positive")
+    run_key = uuid5(_NAMESPACE, f"postgres-eval:{datetime.now(UTC).isoformat()}:{id(session)}")
+    tenant_keys = sorted({item.tenant_key for item in dataset.documents})
+    organizations = {
+        key: Organization(
+            name=f"RAG evaluation {key} {run_key.hex[:8]}",
+            slug=f"rag-eval-{run_key.hex[:12]}-{index}",
+        )
+        for index, key in enumerate(tenant_keys)
+    }
+    session.add_all(organizations.values())
+    await session.flush()
+    await session.commit()
+    org_ids = {key: row.id for key, row in organizations.items()}
+    embedder = DeterministicTestEmbeddingProvider()
+    config = RAGConfig(
+        enabled=True,
+        embedding_model=embedder.model_name,
+        embedding_dimensions=embedder.dimensions,
+        dense_batch_size=128,
+        sparse_candidate_limit=100,
+        retrieval_top_k=top_k,
+        reranker_enabled=True,
+        reranker_top_n=max(top_k, 30),
+    )
+    repository = KnowledgeRepository(session)
+    ingestion = IngestionService(repository, config=config, embedder=embedder)
+    retrieval = RetrievalService(
+        repository, config=config, embedder=embedder, reranker=_DeterministicReranker()
+    )
+    source_to_chunk: dict[str, str] = {}
+    org_to_key = {value: key for key, value in org_ids.items()}
+    try:
+        for document in dataset.documents:
+            source_reference = f"rag-eval:{run_key.hex}:{document.chunk_id}"
+            outcome = await ingestion.ingest(
+                KnowledgeDocumentInput(
+                    organization_id=org_ids[document.tenant_key],
+                    source_type=document.source_type,
+                    source_reference=source_reference,
+                    title=document.title,
+                    content=document.content,
+                    media_type="text/plain",
+                    metadata=document.metadata,
+                )
+            )
+            if outcome.status not in {"ingested", "unchanged"}:
+                raise RuntimeError(f"evaluation document ingestion failed: {document.chunk_id}")
+            source_to_chunk[source_reference] = document.chunk_id
+
+        strategy_results: list[StrategyMetrics] = []
+        for strategy in STRATEGIES:
+            per_query: list[QueryMetrics] = []
+            for query in dataset.queries:
+                result = await retrieval.retrieve(
+                    org_ids[query.tenant_key],
+                    query.query,
+                    strategy=strategy,
+                    filters=RetrievalFilter(allowed_roles=["owner"]),
+                    top_k=top_k,
+                )
+                mapped = [source_to_chunk[item.source_reference] for item in result.records]
+                grades = {item.chunk_id: item.relevance_grade for item in query.relevant_chunks}
+                relevant = set(grades)
+                insufficient_detected = not bool(result.records)
+                per_query.append(
+                    QueryMetrics(
+                        query_id=query.query_id,
+                        precision_at_k=precision_at_k(mapped, relevant, top_k),
+                        recall_at_k=recall_at_k(mapped, relevant, top_k),
+                        reciprocal_rank=reciprocal_rank(mapped, relevant),
+                        ndcg_at_k=ndcg_at_k(mapped, grades, top_k),
+                        hit_rate_at_k=hit_rate_at_k(mapped, relevant, top_k),
+                        average_precision=average_precision(mapped, relevant),
+                        context_relevance=sum(grades.get(item, 0) for item in mapped) / (3 * top_k),
+                        context_coverage=recall_at_k(mapped, relevant, top_k),
+                        duplicate_retrieval_rate=(
+                            (len(mapped) - len(set(mapped))) / len(mapped) if mapped else 0.0
+                        ),
+                        source_diversity=(
+                            len({item.document_id for item in result.records}) / len(result.records)
+                            if result.records
+                            else 0.0
+                        ),
+                        retrieval_failed=not result.records and not query.insufficient_knowledge,
+                        insufficient_knowledge_expected=query.insufficient_knowledge,
+                        insufficient_knowledge_detected=insufficient_detected,
+                        insufficient_knowledge_correct=(
+                            insufficient_detected == query.insufficient_knowledge
+                        ),
+                        tenant_filter_correct=all(
+                            org_to_key[result.trace.tenant_id] == query.tenant_key
+                            and item.source_reference in source_to_chunk
+                            for item in result.records
+                        ),
+                        retrieved_chunk_ids=mapped,
+                        missing_relevant_chunk_ids=sorted(relevant - set(mapped)),
+                    )
+                )
+            labelled = [
+                metrics
+                for metrics, query in zip(per_query, dataset.queries, strict=True)
+                if query.relevant_chunks
+            ]
+
+            def mean(values: list[float]) -> float | None:
+                return sum(values) / len(values) if values else None
+
+            strategy_results.append(
+                StrategyMetrics(
+                    strategy=strategy,
+                    query_count=len(per_query),
+                    precision_at_k=mean([item.precision_at_k for item in per_query]),
+                    recall_at_k=mean([item.recall_at_k for item in per_query]),
+                    mrr=mean([item.reciprocal_rank for item in per_query]),
+                    ndcg_at_k=mean([item.ndcg_at_k for item in per_query]),
+                    hit_rate_at_k=mean([item.hit_rate_at_k for item in per_query]),
+                    mean_average_precision=mean([item.average_precision for item in labelled]),
+                    context_relevance=mean([item.context_relevance for item in per_query]),
+                    context_coverage=mean([item.context_coverage for item in per_query]),
+                    duplicate_retrieval_rate=mean(
+                        [item.duplicate_retrieval_rate for item in per_query]
+                    ),
+                    source_diversity=mean([item.source_diversity for item in per_query]),
+                    retrieval_failure_rate=mean(
+                        [float(item.retrieval_failed) for item in per_query]
+                    ),
+                    insufficient_knowledge_accuracy=mean(
+                        [float(item.insufficient_knowledge_correct) for item in per_query]
+                    ),
+                    tenant_filter_correctness=mean(
+                        [float(item.tenant_filter_correct) for item in per_query]
+                    ),
+                    per_query=per_query,
+                )
+            )
+        return RAGEvaluationReport(
+            evaluation_mode="postgres_production_path_test_double",
+            dataset_version=dataset.dataset_version,
+            evaluated_at=evaluated_at or datetime.now(UTC),
+            top_k=top_k,
+            embedding_model=embedder.model_name,
+            reranker_model="deterministic-test-reranker-v1",
+            retrieval_configuration={
+                "storage": "postgresql",
+                "path": "IngestionService+KnowledgeRepository+RetrievalService",
+                "dense_batch_size": config.dense_batch_size,
+                "rrf_k": config.hybrid_rrf_k,
+                "mmr_lambda": config.mmr_lambda,
+            },
+            query_count=len(dataset.queries),
+            failed_query_ids=[
+                item.query_id
+                for strategy in strategy_results
+                for item in strategy.per_query
+                if item.retrieval_failed
+            ],
+            strategies=strategy_results,
+        )
+    finally:
+        await session.rollback()
+        await session.execute(
+            delete(KnowledgeDocument).where(
+                KnowledgeDocument.organization_id.in_(list(org_ids.values()))
+            )
+        )
+        await session.execute(
+            delete(Organization).where(Organization.id.in_(list(org_ids.values())))
+        )
+        await session.commit()
+
+
 def render_summary(report: RAGEvaluationReport) -> str:
     lines = [
         f"DataSentinel RAG evaluation {report.evaluator_version} / {report.dataset_version}",
         f"Mode: {report.evaluation_mode}; queries: {report.query_count}; top-k: {report.top_k}",
-        f"Embedding fixture: {report.embedding_model}; reranker fixture: {report.reranker_model}",
+        f"Embedding: {report.embedding_model}; reranker: {report.reranker_model}",
         "strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant",
     ]
     for item in report.strategies:
@@ -284,6 +489,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--evaluated-at")
+    parser.add_argument(
+        "--mode",
+        choices=("fixture", "postgres"),
+        default="fixture",
+        help=(
+            "fixture uses in-memory ranking; postgres uses the production retrieval path "
+            "with test doubles"
+        ),
+    )
     return parser
 
 
@@ -292,7 +506,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         dataset = load_retrieval_dataset(args.dataset)
         timestamp = datetime.fromisoformat(args.evaluated_at) if args.evaluated_at else None
-        report = asyncio.run(evaluate_dataset(dataset, top_k=args.top_k, evaluated_at=timestamp))
+        if args.mode == "postgres":
+            from app.db.session import SessionLocal
+
+            async def run_postgres() -> RAGEvaluationReport:
+                async with SessionLocal() as session:
+                    return await evaluate_postgres_dataset(
+                        dataset, session, top_k=args.top_k, evaluated_at=timestamp
+                    )
+
+            report = asyncio.run(run_postgres())
+        else:
+            report = asyncio.run(
+                evaluate_dataset(dataset, top_k=args.top_k, evaluated_at=timestamp)
+            )
         serialized = json.dumps(report.model_dump(mode="json"), sort_keys=True, indent=2) + "\n"
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(serialized, encoding="utf-8")

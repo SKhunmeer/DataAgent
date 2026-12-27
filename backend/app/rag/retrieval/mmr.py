@@ -21,17 +21,46 @@ def select_mmr(
 ) -> list[RetrievalCandidate]:
     if not 0 <= lambda_mult <= 1:
         raise ValueError("lambda_mult must be between 0 and 1")
+    if top_k < 1:
+        return []
     remaining = candidates.copy()
     selected: list[RetrievalCandidate] = []
     source_counts: dict[str, int] = {}
+    if any(item.reranker_score is not None for item in candidates):
+        raw_relevance = {item.chunk.id: item.reranker_score or 0.0 for item in candidates}
+        minimum = min(raw_relevance.values(), default=0.0)
+        maximum = max(raw_relevance.values(), default=0.0)
+        relevance_scores = {
+            key: (value - minimum) / (maximum - minimum) if maximum > minimum else 1.0
+            for key, value in raw_relevance.items()
+        }
+    elif any(item.fusion_score is not None for item in candidates):
+        maximum = max((item.fusion_score or 0.0 for item in candidates), default=0.0)
+        relevance_scores = {
+            item.chunk.id: (item.fusion_score or 0.0) / maximum if maximum > 0 else 0.0
+            for item in candidates
+        }
+    elif any(item.dense_score is not None for item in candidates):
+        relevance_scores = {
+            item.chunk.id: max(
+                0.0,
+                min(
+                    1.0, ((item.dense_score if item.dense_score is not None else -1.0) + 1.0) / 2.0
+                ),
+            )
+            for item in candidates
+        }
+    else:
+        maximum = max((item.sparse_score or 0.0 for item in candidates), default=0.0)
+        relevance_scores = {
+            item.chunk.id: (item.sparse_score or 0.0) / maximum if maximum > 0 else 0.0
+            for item in candidates
+        }
     while remaining and len(selected) < top_k:
         best: RetrievalCandidate | None = None
         best_score = float("-inf")
         for candidate in remaining:
-            relevance = (
-                candidate.fusion_score or candidate.dense_score or candidate.sparse_score or 0.0
-            )
-            relevance = relevance / (1.0 + relevance) if relevance > 0 else 0.0
+            relevance = relevance_scores[candidate.chunk.id]
             similarities: list[float] = []
             for item in selected:
                 if candidate.chunk.embedding and item.chunk.embedding:

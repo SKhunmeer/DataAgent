@@ -2,6 +2,8 @@ import json
 import logging
 from datetime import UTC, datetime
 
+from app.security.redaction import redact_json
+
 _RESERVED_RECORD_KEYS = frozenset(
     {
         "args",
@@ -44,7 +46,7 @@ class JsonFormatter(logging.Formatter):
                 payload[key] = value
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload, default=str)
+        return json.dumps(redact_json(payload), default=str)
 
 
 def configure_logging(level: str = "INFO") -> None:

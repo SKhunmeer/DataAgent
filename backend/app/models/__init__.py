@@ -3,6 +3,7 @@ from app.models.audit import AuditLog, Job
 from app.models.base import Base
 from app.models.identity import Membership, Organization, User, UserSession
 from app.models.incident import EvidenceItem, Incident, LineageEdge, SchemaSnapshot
+from app.models.investigation_result import InvestigationResultRecord
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.pipeline import Pipeline, PipelineConfig, PipelineRun, PipelineTask, TaskRun
 from app.models.recovery import (
@@ -19,6 +20,7 @@ __all__ = [
     "EvidenceItem",
     "Incident",
     "InvestigationSession",
+    "InvestigationResultRecord",
     "InvestigationStep",
     "Job",
     "KnowledgeChunk",

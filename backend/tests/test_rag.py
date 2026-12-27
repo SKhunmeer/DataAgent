@@ -21,6 +21,7 @@ from app.rag.retrieval.query import ConservativeQueryTransformer
 from app.rag.retrieval.service import RetrievalService
 from app.rag.retrieval.sparse import lexical_score
 from app.rag.schemas import KnowledgeDocumentInput, RetrievalFilter
+from app.security.redaction import redact_text
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 RAG_DATASET = ROOT / "backend/app/rag/evaluation/datasets/v1/retrieval.json"
@@ -91,6 +92,24 @@ def test_embedding_contract_and_dense_sparse_identifier_helpers() -> None:
     assert transformed.normalized == "SQLSTATE 08001 for finance.daily_load"
     assert "finance.daily_load" in transformed.technical_identifiers
     assert any('"finance.daily_load"' == item for item in transformed.variants)
+    assert '"SQLSTATE 08001"' in transformed.variants
+
+
+def test_redaction_handles_json_like_fields_api_keys_connection_strings_and_free_text() -> None:
+    original = (
+        '{"password": "phrase with spaces", "api_key":"sk-proj-'
+        + "a" * 32
+        + '"} Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret '
+        "postgresql://operator:db-password@warehouse.example/db"
+    )
+    redacted = redact_text(original, max_length=2_000)
+    for secret in (
+        "phrase with spaces",
+        "sk-proj-" + "a" * 32,
+        "eyJhbGciOiJIUzI1NiJ9.secret",
+        "db-password",
+    ):
+        assert secret not in redacted
 
 
 def test_reciprocal_rank_fusion_prefers_consensus() -> None:
@@ -146,6 +165,31 @@ def test_rag_evaluation_cli_core_is_deterministic_and_compares_five_strategies()
         "mmr",
     ]
     assert all(item.tenant_filter_correctness == 1 for item in report_a.strategies)
+
+
+@pytest.mark.asyncio
+async def test_postgres_evaluator_uses_production_ingestion_and_retrieval_path() -> None:
+    from app.rag.evaluation.runner import evaluate_postgres_dataset
+
+    dataset = load_retrieval_dataset(RAG_DATASET)
+    async with SessionLocal() as session:
+        report = await evaluate_postgres_dataset(
+            dataset,
+            session,
+            top_k=3,
+            evaluated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+
+    assert report.evaluation_mode == "postgres_production_path_test_double"
+    assert report.query_count == len(dataset.queries)
+    assert [item.strategy for item in report.strategies] == [
+        "dense",
+        "sparse",
+        "hybrid",
+        "hybrid_reranked",
+        "mmr",
+    ]
+    assert all(item.query_count == len(dataset.queries) for item in report.strategies)
 
 
 @pytest.mark.asyncio
@@ -205,6 +249,154 @@ async def test_postgres_ingestion_is_idempotent_versioned_and_tenant_scoped() ->
 
 
 @pytest.mark.asyncio
+async def test_failed_document_update_preserves_last_known_good_search_version() -> None:
+    from app.rag.schemas import EmbeddingBatch
+
+    class SwitchableEmbeddingProvider:
+        model_name = "failure-test-v1"
+        dimensions = 4
+        fail = False
+
+        async def embed_documents(self, texts):
+            if self.fail:
+                raise EmbeddingProviderError("provider_timeout")
+            return EmbeddingBatch(
+                model=self.model_name,
+                dimensions=self.dimensions,
+                vectors=[[1.0, 0.0, 0.0, 0.0] for _ in texts],
+            )
+
+        async def embed_query(self, _text):
+            return [1.0, 0.0, 0.0, 0.0]
+
+    organization_id = uuid.uuid4()
+    async with SessionLocal() as session:
+        session.add(
+            Organization(
+                id=organization_id,
+                name="RAG Failure Preservation",
+                slug=f"rag-{organization_id.hex}",
+            )
+        )
+        await session.commit()
+        embedder = SwitchableEmbeddingProvider()
+        service = IngestionService(KnowledgeRepository(session), embedder=embedder)
+        original = KnowledgeDocumentInput(
+            organization_id=organization_id,
+            source_type="runbook",
+            source_reference="synthetic://known-good",
+            title="Last known good database runbook",
+            content="SQLSTATE 08001 connection refused listener old-version marker.",
+        )
+        ingested = await service.ingest(original)
+        assert ingested.status == "ingested"
+        embedder.fail = True
+        failed = await service.ingest(
+            original.model_copy(update={"content": "SQLSTATE 08001 changed replacement content."})
+        )
+        assert failed.status == "failed"
+        state = await KnowledgeRepository(session).document_state(
+            organization_id, original.source_reference
+        )
+        assert state is not None and state.status == "ready" and state.version == 1
+        found = await KnowledgeRepository(session).sparse_candidates(
+            organization_id,
+            query="old-version marker",
+            filters=RetrievalFilter(),
+            limit=5,
+        )
+        assert len(found) == 1
+        assert found[0][0].document_version == 1
+
+
+@pytest.mark.asyncio
+async def test_hybrid_retrieval_falls_back_to_postgres_sparse_when_embedding_fails() -> None:
+    organization_id = uuid.uuid4()
+    async with SessionLocal() as session:
+        session.add(
+            Organization(
+                id=organization_id,
+                name="RAG Hybrid Fallback",
+                slug=f"rag-{organization_id.hex}",
+            )
+        )
+        await session.commit()
+        await IngestionService(KnowledgeRepository(session)).ingest(
+            KnowledgeDocumentInput(
+                organization_id=organization_id,
+                source_type="runbook",
+                source_reference="synthetic://sparse-fallback",
+                title="SQLSTATE 42501 permission guide",
+                content="A warehouse SELECT grant failure can report permission denied.",
+            )
+        )
+
+        class BrokenEmbedder:
+            model_name = "broken-fixture"
+            dimensions = 4
+
+            async def embed_query(self, _text):
+                raise EmbeddingProviderError("provider_timeout")
+
+        retrieval = RetrievalService(
+            KnowledgeRepository(session), config=RAGConfig(), embedder=BrokenEmbedder()
+        )
+        response = await retrieval.retrieve(
+            organization_id,
+            "investigation query: upstream scheduler symptom SQLSTATE 42501",
+            strategy="hybrid",
+            filters=RetrievalFilter(),
+        )
+        assert len(response.records) == 1
+        assert response.records[0].retrieval_method == "hybrid"
+        assert "dense_retrieval_failed" in response.trace.error_categories
+
+
+@pytest.mark.asyncio
+async def test_dense_retrieval_streams_beyond_a_single_batch() -> None:
+    organization_id = uuid.uuid4()
+    async with SessionLocal() as session:
+        session.add(
+            Organization(
+                id=organization_id,
+                name="RAG Dense Paging",
+                slug=f"rag-{organization_id.hex}",
+            )
+        )
+        await session.commit()
+        embedder = DeterministicTestEmbeddingProvider(dimensions=8)
+        ingestion = IngestionService(
+            KnowledgeRepository(session),
+            config=RAGConfig(max_chunk_chars=240, chunk_overlap_chars=20),
+            embedder=embedder,
+        )
+        for index in range(3):
+            outcome = await ingestion.ingest(
+                KnowledgeDocumentInput(
+                    organization_id=organization_id,
+                    source_type="runbook",
+                    source_reference=f"synthetic://dense-page-{index}",
+                    title=f"Listener diagnosis {index}",
+                    content=f"SQLSTATE 08001 listener issue marker-{index}",
+                )
+            )
+            assert outcome.status == "ingested"
+        retrieval = RetrievalService(
+            KnowledgeRepository(session),
+            config=RAGConfig(dense_batch_size=1),
+            embedder=embedder,
+        )
+        response = await retrieval.retrieve(
+            organization_id,
+            "listener SQLSTATE 08001",
+            strategy="dense",
+            top_k=2,
+        )
+        assert len(response.records) == 2
+        assert [item.dense_rank for item in response.records] == [1, 2]
+
+
+@pytest.mark.asyncio
 async def test_postgres_retrieval_returns_versioned_provenance_and_respects_roles() -> None:
     organization_id = uuid.uuid4()
     async with SessionLocal() as session:
@@ -216,14 +408,17 @@ async def test_postgres_retrieval_returns_versioned_provenance_and_respects_role
             )
         )
         await session.commit()
-        service = IngestionService(KnowledgeRepository(session), config=RAGConfig())
+        service = IngestionService(
+            KnowledgeRepository(session),
+            config=RAGConfig(max_chunk_chars=220, max_parent_chars=500, chunk_overlap_chars=20),
+        )
         await service.ingest(
             KnowledgeDocumentInput(
                 organization_id=organization_id,
                 source_type="runbook",
                 source_reference="synthetic://roles",
                 title="Warehouse permission runbook",
-                content="SQLSTATE 42501 permission denied for SELECT role finance_reader.",
+                content=("SQLSTATE 42501 permission denied for SELECT role finance_reader. " * 20),
                 access_roles=["admin"],
             )
         )
@@ -241,7 +436,10 @@ async def test_postgres_retrieval_returns_versioned_provenance_and_respects_role
             filters=RetrievalFilter(allowed_roles=["admin"]),
         )
         assert hidden.records == []
-        assert len(visible.records) == 1
+        assert visible.records
+        assert len({item.parent_chunk_id or item.chunk_id for item in visible.records}) == len(
+            visible.records
+        )
         item = visible.records[0]
         assert item.evidence_handle.startswith("rk_")
         assert item.document_version == 1

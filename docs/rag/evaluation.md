@@ -66,6 +66,22 @@ dataset and settings. The JSON report records dataset/evaluator versions,
 strategy configuration, per-query metrics, aggregates, failed query IDs and
 missing labelled documents. The command prints a concise strategy comparison.
 
+To exercise the PostgreSQL-backed production ingestion, repository and
+`RetrievalService` path with deterministic test-only provider doubles:
+
+```sh
+python -m app.rag.evaluation.runner --mode postgres \
+  --output /tmp/datasentinel-rag-postgres-test-report.json \
+  --evaluated-at 2025-01-01T00:00:00Z
+```
+
+This mode creates uniquely named synthetic organizations and documents, runs
+all retrieval strategies, and deletes its fixture records in a `finally`
+cleanup. Its report says `postgres_production_path_test_double`. It is a
+PostgreSQL integration check, not a live embedding/reranking benchmark. It
+does not call external providers. Production retrieval accuracy remains
+unmeasured until a separately configured provider evaluation is run.
+
 Do not compare these deterministic fixture scores with live provider results as
 if they were measured on the same system. A future live benchmark should record
 provider/model/index versions, actual retrieval/rerank latency and provider

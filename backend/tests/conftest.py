@@ -23,6 +23,8 @@ TEST_DATABASE_URL = urlunparse(_parsed._replace(path=f"/{TEST_DB_NAME}"))
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["APP_ENV"] = "test"
 os.environ["WORKER_ENABLED"] = "false"
+os.environ["RATE_LIMIT_ENABLED"] = "false"
+os.environ["SESSION_COOKIE_SECURE"] = "false"
 
 from app.config import get_settings  # noqa: E402
 

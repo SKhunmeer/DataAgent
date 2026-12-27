@@ -12,7 +12,7 @@ from app.observability.metrics import metrics
 from app.rag.config import RAGConfig
 from app.rag.embeddings.base import EmbeddingProvider
 from app.rag.indexing.repository import KnowledgeRepository
-from app.rag.retrieval.dense import DenseCandidateLimitError, dense_rank
+from app.rag.retrieval.dense import dense_rank, merge_dense_candidates
 from app.rag.retrieval.hybrid import reciprocal_rank_fusion
 from app.rag.retrieval.mmr import select_mmr
 from app.rag.retrieval.query import ConservativeQueryTransformer
@@ -77,37 +77,42 @@ class RetrievalService:
 
         if strategy in {"dense", "hybrid", "hybrid_reranked", "mmr"}:
             if self.embedder is None:
-                raise RetrievalError("embedding_provider_unavailable")
-            dense_started = time.perf_counter()
-            try:
-                vector = await self.embedder.embed_query(transformed.normalized)
-                candidates = await self.repository.dense_candidates(
-                    organization_id,
-                    model_name=self.embedder.model_name,
-                    dimensions=self.embedder.dimensions,
-                    filters=safe_filters,
-                    limit=self.config.dense_candidate_limit + 1,
-                )
-                if len(candidates) > self.config.dense_candidate_limit:
-                    raise DenseCandidateLimitError("tenant dense scan exceeds configured limit")
-                dense_candidates = dense_rank(
-                    candidates,
-                    vector,
-                    top_k=max(limit, self.config.sparse_candidate_limit),
-                )
-            except DenseCandidateLimitError as exc:
-                raise RetrievalError("dense_candidate_limit_exceeded") from exc
-            except Exception as exc:
-                logger.warning(
-                    "Dense retrieval failed",
-                    extra={
-                        "event": "rag.retrieval.dense_failed",
-                        "exception_type": type(exc).__name__,
-                    },
-                )
-                raise RetrievalError("dense_retrieval_failed") from exc
-            dense_latency = max(0.0, (time.perf_counter() - dense_started) * 1_000)
-            metrics.incr("datasentinel_rag_dense_latency_ms_total", dense_latency)
+                dense_error = "embedding_provider_unavailable"
+            else:
+                dense_error = None
+                dense_started = time.perf_counter()
+                try:
+                    vector = await self.embedder.embed_query(transformed.normalized)
+                    candidate_k = max(limit, self.config.sparse_candidate_limit)
+                    async for batch in self.repository.iter_dense_candidate_batches(
+                        organization_id,
+                        model_name=self.embedder.model_name,
+                        dimensions=self.embedder.dimensions,
+                        filters=safe_filters,
+                        batch_size=self.config.dense_batch_size,
+                    ):
+                        dense_candidates = merge_dense_candidates(
+                            dense_candidates,
+                            dense_rank(batch, vector, top_k=candidate_k),
+                            top_k=candidate_k,
+                        )
+                    dense_latency = max(0.0, (time.perf_counter() - dense_started) * 1_000)
+                    metrics.incr("datasentinel_rag_dense_latency_ms_total", dense_latency)
+                except Exception as exc:
+                    dense_latency = max(0.0, (time.perf_counter() - dense_started) * 1_000)
+                    dense_error = "dense_retrieval_failed"
+                    logger.warning(
+                        "Dense retrieval failed",
+                        extra={
+                            "event": "rag.retrieval.dense_failed",
+                            "exception_type": type(exc).__name__,
+                        },
+                    )
+            if dense_error:
+                metrics.incr("datasentinel_rag_dense_failures_total", category=dense_error)
+                if strategy == "dense":
+                    raise RetrievalError(dense_error)
+                errors.append(dense_error)
 
         if strategy in {"sparse", "hybrid", "hybrid_reranked", "mmr"}:
             sparse_started = time.perf_counter()
@@ -262,10 +267,14 @@ class RetrievalService:
     ) -> list[RetrievalCandidate]:
         remaining = token_budget
         selected: list[RetrievalCandidate] = []
+        seen_context_ids: set[UUID] = set()
         parent_map = await self.repository.get_parents([item.chunk for item in candidates])
         for item in candidates:
             chunk = item.chunk
             parent = parent_map.get(chunk.parent_id) if chunk.parent_id is not None else None
+            context_id = parent.id if parent is not None else chunk.id
+            if context_id in seen_context_ids:
+                continue
             content = parent.content if parent is not None else chunk.content
             estimated_tokens = max(1, (len(content) + 3) // 4)
             if estimated_tokens > remaining:
@@ -277,6 +286,7 @@ class RetrievalService:
             safe_content = redact_text(content, max_length=len(content) + 1)
             expanded = chunk.model_copy(update={"content": safe_content})
             selected.append(item.model_copy(update={"chunk": expanded}))
+            seen_context_ids.add(context_id)
             remaining -= estimated_tokens
         return selected
 

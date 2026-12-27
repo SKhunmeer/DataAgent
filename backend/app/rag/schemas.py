@@ -49,6 +49,96 @@ class KnowledgeDocumentInput(RAGModel):
         return value
 
 
+class KnowledgeDocumentCreate(RAGModel):
+    source_type: DocumentSourceType
+    source_reference: str = Field(min_length=1, max_length=1_000)
+    title: str = Field(min_length=1, max_length=500)
+    content: str = Field(min_length=1, max_length=4_000_000)
+    media_type: str = Field(default="text/plain", max_length=100)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    source_updated_at: datetime | None = None
+    access_roles: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("media_type")
+    @classmethod
+    def supported_media_type(cls, value: str) -> str:
+        accepted = {
+            "text/plain",
+            "text/markdown",
+            "text/html",
+            "application/xhtml+xml",
+            "application/sql",
+            "text/x-sql",
+            "application/json",
+            "application/schema+json",
+        }
+        normalized = value.casefold().split(";", 1)[0].strip()
+        if normalized not in accepted:
+            raise ValueError("media_type is not supported for text-based RAG ingestion")
+        return normalized
+
+    @field_validator("access_roles")
+    @classmethod
+    def valid_access_roles(cls, value: list[str]) -> list[str]:
+        allowed = {"owner", "admin", "member", "viewer"}
+        if len(value) != len(set(value)) or set(value) - allowed:
+            raise ValueError("access_roles must contain unique DataSentinel roles")
+        return value
+
+    @field_validator("metadata")
+    @classmethod
+    def bounded_metadata(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if len(value) > 100:
+            raise ValueError("document metadata has too many fields")
+        return value
+
+
+class KnowledgeDocumentSummary(RAGModel):
+    id: UUID
+    source_type: DocumentSourceType
+    source_reference: str
+    title: str
+    media_type: str
+    version: int
+    status: Literal["ready", "failed"]
+    content_hash: str
+    metadata: dict[str, Any]
+    access_roles: list[str]
+    source_updated_at: datetime | None
+    ingested_at: datetime
+    last_error_category: str | None
+    created_at: datetime
+    updated_at: datetime
+    chunk_count: int = Field(ge=0)
+
+
+class KnowledgeChunkInspection(RAGModel):
+    id: UUID
+    parent_id: UUID | None
+    sequence: int
+    is_parent: bool
+    content: str
+    section_path: list[str]
+    location: str | None
+    content_kind: Literal["prose", "code", "sql", "schema", "structured"]
+    content_hash: str
+
+
+class KnowledgeDocumentInspection(RAGModel):
+    document: KnowledgeDocumentSummary
+    chunks: list[KnowledgeChunkInspection]
+    total_chunks: int
+    limit: int
+    offset: int
+
+
+class KnowledgeDocumentPage(RAGModel):
+    items: list[KnowledgeDocumentSummary]
+    total: int
+    limit: int
+    offset: int
+
+
 class DocumentSection(RAGModel):
     heading_path: list[str] = Field(default_factory=list)
     text: str = Field(min_length=1)

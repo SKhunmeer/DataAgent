@@ -13,6 +13,7 @@ from app.rag.config import RAGConfig
 from app.rag.embeddings.base import EmbeddingProviderError
 from app.rag.embeddings.providers.openai_compatible import OpenAICompatibleEmbeddingProvider
 from app.rag.indexing.repository import KnowledgeRepository
+from app.rag.ingestion.pipeline import IngestionService
 from app.rag.retrieval.reranking import CompatibleHttpReranker
 from app.rag.retrieval.service import RetrievalError, RetrievalService
 from app.rag.schemas import RetrievalFilter, RetrievedKnowledge
@@ -31,7 +32,7 @@ def rag_config_from_settings(settings: Settings) -> RAGConfig:
         embedding_timeout_seconds=settings.rag_embedding_timeout_seconds,
         embedding_max_retries=settings.rag_embedding_max_retries,
         embedding_retry_backoff_seconds=settings.rag_embedding_retry_backoff_seconds,
-        dense_candidate_limit=settings.rag_dense_candidate_limit,
+        dense_batch_size=settings.rag_dense_batch_size,
         retrieval_top_k=settings.rag_retrieval_top_k,
         sparse_candidate_limit=settings.rag_sparse_candidate_limit,
         hybrid_rrf_k=settings.rag_rrf_k,
@@ -81,6 +82,19 @@ def build_retrieval_service(
         embedder=embedder,
         reranker=reranker,
     )
+
+
+def build_ingestion_service(
+    session: AsyncSession, settings: Settings | None = None
+) -> IngestionService:
+    current = settings or get_settings()
+    config = rag_config_from_settings(current)
+    embedder = (
+        OpenAICompatibleEmbeddingProvider(current)
+        if current.openai_api_key.strip() and config.embedding_model.strip()
+        else None
+    )
+    return IngestionService(KnowledgeRepository(session), config=config, embedder=embedder)
 
 
 def investigation_retrieval_query(context: InvestigationContext) -> str:

@@ -152,11 +152,17 @@ class IngestionService:
         except Exception as exc:
             await self._record_failure(sanitized, "storage_failure")
             logger.error(
-                "RAG ingestion failed",
+                "RAG ingestion failed (database code %s, constraint %s)",
+                getattr(getattr(exc, "orig", None), "sqlstate", None),
+                getattr(getattr(exc, "orig", None), "constraint_name", None),
                 extra={
                     "event": "rag.ingestion.failed",
                     "source_type": sanitized.source_type,
                     "exception_type": type(exc).__name__,
+                    "database_error_code": getattr(getattr(exc, "orig", None), "sqlstate", None),
+                    "database_constraint": getattr(
+                        getattr(exc, "orig", None), "constraint_name", None
+                    ),
                 },
             )
             return IngestionOutcome(status="failed", error_category="storage_failure")
@@ -164,9 +170,7 @@ class IngestionService:
     async def _record_failure(self, document: KnowledgeDocumentInput, category: str) -> None:
         await self.repository.session.rollback()
         try:
-            await self.repository.mark_failed(
-                document.organization_id, document.source_reference, category
-            )
+            await self.repository.mark_failed(document, category)
             await self.repository.session.commit()
         except Exception:
             await self.repository.session.rollback()

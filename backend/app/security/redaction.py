@@ -4,14 +4,14 @@ import json
 import re
 from typing import Any
 
-SECRET_KEY_PATTERN = re.compile(
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|"
-    r"access[_-]?key|client[_-]?secret|connection[_-]?string)"
+_SECRET_NAMES = (
+    r"password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|"
+    r"access[_-]?key|client[_-]?secret|connection[_-]?string"
 )
+SECRET_KEY_PATTERN = re.compile(rf"(?i)(?:{_SECRET_NAMES})")
 _SECRET_VALUE_PATTERN = re.compile(
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|"
-    r"access[_-]?key|client[_-]?secret|connection[_-]?string)"
-    r"\s*[:=]\s*[\"']?[^\s\"',;]+"
+    rf"(?i)((?:[\"']?(?:{_SECRET_NAMES})[\"']?)\s*[:=]\s*)"
+    r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\r\n,;}\]]+)"
 )
 _BEARER_PATTERN = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+")
 _PRIVATE_KEY_PATTERN = re.compile(
@@ -19,6 +19,7 @@ _PRIVATE_KEY_PATTERN = re.compile(
 )
 _URL_CREDENTIAL_PATTERN = re.compile(r"(?i)(://[^:/\s]+:)[^@/\s]+(@)")
 _AWS_ACCESS_KEY_PATTERN = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
+_OPENAI_KEY_PATTERN = re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b")
 DEFAULT_TEXT_LIMIT = 500
 DEFAULT_JSON_LIMIT = 32_000
 
@@ -36,6 +37,7 @@ def redact_text(value: str, max_length: int = DEFAULT_TEXT_LIMIT) -> str:
     redacted = _BEARER_PATTERN.sub(r"\1 [REDACTED]", redacted)
     redacted = _URL_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]\2", redacted)
     redacted = _AWS_ACCESS_KEY_PATTERN.sub("[REDACTED_AWS_KEY]", redacted)
+    redacted = _OPENAI_KEY_PATTERN.sub("[REDACTED_API_KEY]", redacted)
     redacted = _SECRET_VALUE_PATTERN.sub("[REDACTED]", redacted)
     if len(redacted) > max_length:
         return redacted[:max_length] + "…[truncated]"

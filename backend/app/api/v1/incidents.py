@@ -2,11 +2,12 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.ai.investigation.schemas import InvestigationResult
 from app.ai.investigation.service import investigate_context
 from app.auth.dependencies import CurrentContext, SessionDep, require_roles
+from app.config import get_settings
 from app.errors import AppError
 from app.models.incident import INCIDENT_SEVERITIES, INCIDENT_STATUSES
 from app.rag.service import retrieve_for_investigation
@@ -21,7 +22,9 @@ from app.schemas.incidents import (
     IncidentUpdateRequest,
 )
 from app.schemas.investigation import InvestigationContext
+from app.security.rate_limit import enforce_rate_limit, investigation_slot
 from app.services import incidents as incident_service
+from app.services import investigations as investigation_service
 from app.services.auth import SessionContext
 from app.services.investigation_context import build_investigation_context
 
@@ -160,31 +163,45 @@ async def get_investigation_context(
 )
 async def investigate_incident(
     incident_id: UUID,
+    request: Request,
     context: CurrentContext,
     session: SessionDep,
 ) -> InvestigationResult:
-    investigation_context = await build_investigation_context(
-        session, context.organization.id, incident_id
+    organization_id = context.organization.id
+    actor_id = context.user.id
+    settings = get_settings()
+    await enforce_rate_limit(
+        request,
+        scope="investigation",
+        limit=settings.investigation_rate_limit_requests,
+        window_seconds=settings.investigation_rate_limit_window_seconds,
+        subject=f"{organization_id}:{actor_id}",
     )
+    investigation_context = await build_investigation_context(session, organization_id, incident_id)
     retrieved_knowledge = await retrieve_for_investigation(
         session,
-        context.organization.id,
+        organization_id,
         investigation_context,
         allowed_roles=[context.membership.role],
     )
-    result = await investigate_context(
-        investigation_context,
-        incident_id=incident_id,
-        retrieved_knowledge=retrieved_knowledge,
+    await session.rollback()
+    async with investigation_slot():
+        result = await investigate_context(
+            investigation_context,
+            incident_id=incident_id,
+            retrieved_knowledge=retrieved_knowledge,
+        )
+    await investigation_service.persist_investigation_result(
+        session, organization_id, incident_id, result
     )
     await incident_service.record_audit(
         session,
-        context.organization.id,
+        organization_id,
         action="investigation.ai.completed",
         entity_type="incident",
         entity_id=incident_id,
         incident_id=incident_id,
-        actor_id=context.user.id,
+        actor_id=actor_id,
         payload={
             "investigation_id": str(result.investigation_id),
             "execution_status": result.execution_status,
@@ -194,6 +211,33 @@ async def investigate_incident(
     )
     await session.commit()
     return result
+
+
+@router.get(
+    "/{incident_id}/investigations",
+    response_model=list[InvestigationResult],
+)
+async def list_investigations(
+    incident_id: UUID,
+    context: CurrentContext,
+    session: SessionDep,
+) -> list[InvestigationResult]:
+    return await investigation_service.list_investigation_results(session, context, incident_id)
+
+
+@router.get(
+    "/{incident_id}/investigations/{investigation_id}",
+    response_model=InvestigationResult,
+)
+async def get_investigation(
+    incident_id: UUID,
+    investigation_id: UUID,
+    context: CurrentContext,
+    session: SessionDep,
+) -> InvestigationResult:
+    return await investigation_service.get_investigation_result(
+        session, context, incident_id, investigation_id
+    )
 
 
 @router.post(

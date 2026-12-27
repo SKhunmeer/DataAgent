@@ -1,10 +1,11 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from app.auth.dependencies import CurrentContext, SessionDep
 from app.config import get_settings
 from app.schemas.auth import AuthResponse, LoginRequest, OrganizationOut, RegisterRequest, UserOut
+from app.security.rate_limit import enforce_rate_limit
 from app.services import auth as auth_service
 from app.services.auth import SessionContext
 
@@ -48,9 +49,18 @@ def _clear_session_cookie(response: Response) -> None:
 @router.post("/register", status_code=status.HTTP_201_CREATED, response_model=AuthResponse)
 async def register(
     payload: RegisterRequest,
+    request: Request,
     response: Response,
     session: SessionDep,
 ) -> AuthResponse:
+    settings = get_settings()
+    await enforce_rate_limit(
+        request,
+        scope="auth_register",
+        limit=settings.auth_rate_limit_requests,
+        window_seconds=settings.auth_rate_limit_window_seconds,
+        subject=str(payload.email).casefold(),
+    )
     context, token = await auth_service.register(
         session,
         email=str(payload.email),
@@ -65,9 +75,18 @@ async def register(
 @router.post("/login", response_model=AuthResponse)
 async def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     session: SessionDep,
 ) -> AuthResponse:
+    settings = get_settings()
+    await enforce_rate_limit(
+        request,
+        scope="auth_login",
+        limit=settings.auth_rate_limit_requests,
+        window_seconds=settings.auth_rate_limit_window_seconds,
+        subject=str(payload.email).casefold(),
+    )
     context, token = await auth_service.login(
         session, email=str(payload.email), password=payload.password
     )

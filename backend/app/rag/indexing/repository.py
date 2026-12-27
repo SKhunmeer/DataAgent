@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, literal, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge import KnowledgeChunk as KnowledgeChunkRow
@@ -18,6 +21,34 @@ from app.rag.schemas import (
     KnowledgeChunk,
     KnowledgeDocumentInput,
     RetrievalFilter,
+)
+
+_SPARSE_TERM = re.compile(r"[A-Za-z0-9_]+(?:[.$/-][A-Za-z0-9_]+)*")
+_SPARSE_STOP_WORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "by",
+        "for",
+        "from",
+        "in",
+        "is",
+        "of",
+        "on",
+        "or",
+        "the",
+        "to",
+        "with",
+    }
+)
+_TECHNICAL_EXACT = re.compile(
+    r"(?i:\bSQLSTATE\s+\d{5}\b)|\b[A-Za-z_][A-Za-z0-9_$-]*"
+    r"(?:\.[A-Za-z_][A-Za-z0-9_$-]*)+\b|\b[A-Za-z][A-Za-z0-9]*_"
+    r"[A-Za-z0-9_]+\b|\b[A-Z][A-Z0-9_]{2,}\b"
 )
 
 
@@ -205,26 +236,40 @@ class KnowledgeRepository:
             search_vector=func.to_tsvector("simple", f"{document.title} {draft.text}"),
         )
 
-    async def mark_failed(
-        self, organization_id: uuid.UUID, source_reference: str, category: str
-    ) -> None:
-        await self._lock_source(organization_id, source_reference)
+    async def mark_failed(self, document: KnowledgeDocumentInput, category: str) -> None:
+        """Record an ingest failure without invalidating the currently searchable version."""
+        await self._lock_source(document.organization_id, document.source_reference)
         row = await self.session.scalar(
-            select(KnowledgeDocumentRow).where(
-                KnowledgeDocumentRow.organization_id == organization_id,
-                KnowledgeDocumentRow.source_reference == source_reference,
+            select(KnowledgeDocumentRow)
+            .where(
+                KnowledgeDocumentRow.organization_id == document.organization_id,
+                KnowledgeDocumentRow.source_reference == document.source_reference,
             )
+            .with_for_update()
         )
         if row is not None:
-            row.status = "failed"
+            # A failed replacement must leave the last known-good version searchable.
             row.last_error_category = category[:100]
-            await self.session.execute(
-                delete(KnowledgeChunkRow).where(
-                    KnowledgeChunkRow.organization_id == organization_id,
-                    KnowledgeChunkRow.document_id == row.id,
-                )
-            )
-            await self.session.flush()
+            return
+        row = KnowledgeDocumentRow(
+            organization_id=document.organization_id,
+            source_type=document.source_type,
+            source_reference=document.source_reference,
+            title=document.title,
+            media_type=document.media_type,
+            version=1,
+            status="failed",
+            content_hash=hashlib.sha256(document.content.encode("utf-8")).hexdigest(),
+            metadata_hash=hashlib.sha256(
+                json.dumps(document.metadata, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest(),
+            metadata_=document.metadata,
+            access_roles=document.access_roles,
+            source_updated_at=document.source_updated_at,
+            last_error_category=category[:100],
+        )
+        self.session.add(row)
+        await self.session.flush()
 
     async def delete_document(self, organization_id: uuid.UUID, source_reference: str) -> bool:
         result = await self.session.execute(
@@ -235,6 +280,121 @@ class KnowledgeRepository:
         )
         await self.session.flush()
         return bool(result.rowcount)
+
+    async def list_documents(
+        self,
+        organization_id: uuid.UUID,
+        *,
+        allowed_roles: list[str],
+        limit: int,
+        offset: int,
+    ) -> tuple[list[tuple[KnowledgeDocumentRow, int]], int]:
+        access = self._document_access_condition(allowed_roles)
+        total = int(
+            await self.session.scalar(
+                select(func.count())
+                .select_from(KnowledgeDocumentRow)
+                .where(
+                    KnowledgeDocumentRow.organization_id == organization_id,
+                    access,
+                )
+            )
+            or 0
+        )
+        documents = list(
+            (
+                await self.session.scalars(
+                    select(KnowledgeDocumentRow)
+                    .where(
+                        KnowledgeDocumentRow.organization_id == organization_id,
+                        access,
+                    )
+                    .order_by(KnowledgeDocumentRow.updated_at.desc(), KnowledgeDocumentRow.id)
+                    .limit(limit)
+                    .offset(offset)
+                )
+            ).all()
+        )
+        if not documents:
+            return [], total
+        counts = dict(
+            (
+                await self.session.execute(
+                    select(KnowledgeChunkRow.document_id, func.count())
+                    .join(
+                        KnowledgeDocumentRow,
+                        KnowledgeDocumentRow.id == KnowledgeChunkRow.document_id,
+                    )
+                    .where(
+                        KnowledgeChunkRow.organization_id == organization_id,
+                        KnowledgeDocumentRow.organization_id == organization_id,
+                        KnowledgeChunkRow.document_id.in_([item.id for item in documents]),
+                        KnowledgeChunkRow.document_version == KnowledgeDocumentRow.version,
+                    )
+                    .group_by(KnowledgeChunkRow.document_id)
+                )
+            ).all()
+        )
+        return [(document, int(counts.get(document.id, 0))) for document in documents], total
+
+    async def get_document(
+        self,
+        organization_id: uuid.UUID,
+        document_id: uuid.UUID,
+        *,
+        allowed_roles: list[str] | None,
+    ) -> KnowledgeDocumentRow | None:
+        statement = select(KnowledgeDocumentRow).where(
+            KnowledgeDocumentRow.id == document_id,
+            KnowledgeDocumentRow.organization_id == organization_id,
+        )
+        if allowed_roles is not None:
+            statement = statement.where(self._document_access_condition(allowed_roles))
+        return await self.session.scalar(statement)
+
+    async def inspect_chunks(
+        self,
+        organization_id: uuid.UUID,
+        document_id: uuid.UUID,
+        document_version: int,
+        *,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[KnowledgeChunkRow], int]:
+        condition = (
+            KnowledgeChunkRow.organization_id == organization_id,
+            KnowledgeChunkRow.document_id == document_id,
+            KnowledgeChunkRow.document_version == document_version,
+        )
+        total = int(
+            await self.session.scalar(
+                select(func.count()).select_from(KnowledgeChunkRow).where(*condition)
+            )
+            or 0
+        )
+        rows = list(
+            (
+                await self.session.scalars(
+                    select(KnowledgeChunkRow)
+                    .where(*condition)
+                    .order_by(KnowledgeChunkRow.sequence, KnowledgeChunkRow.id)
+                    .limit(limit)
+                    .offset(offset)
+                )
+            ).all()
+        )
+        return rows, total
+
+    @staticmethod
+    def _document_access_condition(roles: list[str]):
+        if not roles:
+            return KnowledgeDocumentRow.access_roles == []
+        if "owner" in roles:
+            return true()
+        return or_(
+            KnowledgeDocumentRow.access_roles == [],
+            *(KnowledgeDocumentRow.access_roles.contains([role]) for role in roles),
+        )
 
     def _base_chunk_statement(self, organization_id: uuid.UUID, filters: RetrievalFilter):
         conditions = [
@@ -296,6 +456,37 @@ class KnowledgeRepository:
         rows = (await self.session.execute(statement)).all()
         return [self._to_contract(chunk, document) for chunk, document in rows]
 
+    async def iter_dense_candidate_batches(
+        self,
+        organization_id: uuid.UUID,
+        *,
+        model_name: str,
+        dimensions: int,
+        filters: RetrievalFilter,
+        batch_size: int,
+    ) -> AsyncIterator[list[KnowledgeChunk]]:
+        """Stream tenant-scoped vectors in keyset pages for the no-pgvector fallback."""
+        if not 1 <= batch_size <= 10_000:
+            raise ValueError("dense batch size must be between 1 and 10000")
+        last_id: uuid.UUID | None = None
+        while True:
+            statement = self._base_chunk_statement(organization_id, filters).where(
+                KnowledgeChunkRow.embedding_model == model_name,
+                KnowledgeChunkRow.embedding_dimensions == dimensions,
+                KnowledgeChunkRow.embedding.is_not(None),
+            )
+            if last_id is not None:
+                statement = statement.where(KnowledgeChunkRow.id > last_id)
+            rows = (
+                await self.session.execute(
+                    statement.order_by(KnowledgeChunkRow.id).limit(batch_size)
+                )
+            ).all()
+            if not rows:
+                return
+            last_id = rows[-1][0].id
+            yield [self._to_contract(chunk, document) for chunk, document in rows]
+
     async def sparse_candidates(
         self,
         organization_id: uuid.UUID,
@@ -304,8 +495,31 @@ class KnowledgeRepository:
         filters: RetrievalFilter,
         limit: int,
     ) -> list[tuple[KnowledgeChunk, float]]:
-        tsquery = func.websearch_to_tsquery("simple", query)
-        rank = func.ts_rank(KnowledgeChunkRow.search_vector, tsquery)
+        terms = list(
+            dict.fromkeys(
+                token
+                for token in _SPARSE_TERM.findall(query)
+                if len(token) >= 2 or token.isdigit()
+                if token.casefold() not in _SPARSE_STOP_WORDS
+            )
+        )
+        if not terms:
+            return []
+        tsqueries = [func.plainto_tsquery("simple", item) for item in terms]
+        tsquery = tsqueries[0]
+        for term_query in tsqueries[1:]:
+            tsquery = tsquery.op("||")(term_query)
+        phrase = func.phraseto_tsquery("simple", query[:1_000])
+        tsquery = phrase.op("||")(tsquery)
+        rank = func.ts_rank_cd(KnowledgeChunkRow.search_vector, tsquery)
+        full_text = func.lower(
+            func.concat_ws(" ", KnowledgeDocumentRow.title, KnowledgeChunkRow.content)
+        )
+        for identifier in dict.fromkeys(_TECHNICAL_EXACT.findall(query)):
+            rank = rank + case(
+                (func.strpos(full_text, identifier.casefold()) > 0, literal(1.0)),
+                else_=literal(0.0),
+            )
         statement = (
             self._base_chunk_statement(organization_id, filters)
             .where(KnowledgeChunkRow.search_vector.op("@@")(tsquery))
@@ -365,11 +579,7 @@ class KnowledgeRepository:
                 )
             )
         ).all()
-        return {
-            chunk.parent_id: self._to_contract(chunk, document)
-            for chunk, document in rows
-            if chunk.parent_id is not None
-        }
+        return {chunk.id: self._to_contract(chunk, document) for chunk, document in rows}
 
     @staticmethod
     def _to_contract(chunk: KnowledgeChunkRow, document: KnowledgeDocumentRow) -> KnowledgeChunk:
