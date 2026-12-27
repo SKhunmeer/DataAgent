@@ -4,6 +4,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
+from app.ai.investigation.schemas import InvestigationResult
+from app.ai.investigation.service import investigate_context
 from app.auth.dependencies import CurrentContext, SessionDep, require_roles
 from app.errors import AppError
 from app.models.incident import INCIDENT_SEVERITIES, INCIDENT_STATUSES
@@ -87,9 +89,7 @@ async def get_incident(
     session: SessionDep,
 ) -> IncidentDetailOut:
     incident = await incident_service.get_incident(session, context.organization.id, incident_id)
-    evidence = await incident_service.list_evidence(
-        session, context.organization.id, incident_id
-    )
+    evidence = await incident_service.list_evidence(session, context.organization.id, incident_id)
     return IncidentDetailOut(
         **IncidentOut.from_model(incident).model_dump(),
         evidence=[EvidenceOut.model_validate(item) for item in evidence],
@@ -150,9 +150,42 @@ async def get_investigation_context(
     context: CurrentContext,
     session: SessionDep,
 ) -> InvestigationContext:
-    return await build_investigation_context(
+    return await build_investigation_context(session, context.organization.id, incident_id)
+
+
+@router.post(
+    "/{incident_id}/investigate",
+    response_model=InvestigationResult,
+)
+async def investigate_incident(
+    incident_id: UUID,
+    context: CurrentContext,
+    session: SessionDep,
+) -> InvestigationResult:
+    investigation_context = await build_investigation_context(
         session, context.organization.id, incident_id
     )
+    result = await investigate_context(
+        investigation_context,
+        incident_id=incident_id,
+    )
+    await incident_service.record_audit(
+        session,
+        context.organization.id,
+        action="investigation.ai.completed",
+        entity_type="incident",
+        entity_id=incident_id,
+        incident_id=incident_id,
+        actor_id=context.user.id,
+        payload={
+            "investigation_id": str(result.investigation_id),
+            "execution_status": result.execution_status,
+            "error_category": result.error_category,
+            "prompt_version": result.prompt_version,
+        },
+    )
+    await session.commit()
+    return result
 
 
 @router.post(
