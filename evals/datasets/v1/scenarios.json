@@ -1,0 +1,2039 @@
+{
+  "dataset_version": "v1",
+  "scenarios": [
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "c116238c-6a99-574e-a8f4-30d20050d846",
+        "60e78835-49ef-54bd-a1a3-82d7c3495486",
+        "2e8aa06d-a1ea-5aad-ae0e-5350008be79b"
+      ],
+      "failure_category": "schema_drift",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "c116238c-6a99-574e-a8f4-30d20050d846",
+          "60e78835-49ef-54bd-a1a3-82d7c3495486",
+          "2e8aa06d-a1ea-5aad-ae0e-5350008be79b"
+        ],
+        "explanation": "A column required by the transform is absent from the current source schema snapshot, which matches the task error and SQL excerpt.",
+        "primary_root_cause": "source_column_removed"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "299d1da7-799e-59a1-9333-0270271271b6",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-01",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_01",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "c116238c-6a99-574e-a8f4-30d20050d846",
+              "message": "Undefined column \"customer_region\" in source.customer.",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-01/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "c116238c-6a99-574e-a8f4-30d20050d846",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-01/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "60e78835-49ef-54bd-a1a3-82d7c3495486",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-01/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "schema_snapshot",
+            "id": "2e8aa06d-a1ea-5aad-ae0e-5350008be79b",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-01/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "pipeline_logs": 1,
+            "schema_snapshot": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-01-run-001",
+              "id": "079eb8c0-671d-5810-8752-b9ec66a9a082",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-01-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_01",
+              "task_name": "task_01",
+              "task_run_id": "34608879-c7f4-53f5-bfd3-328025cf120a",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The nightly customer mart fails after the upstream customer feed changes its published columns.",
+          "failed_task_run_id": "34608879-c7f4-53f5-bfd3-328025cf120a",
+          "failure_classification": null,
+          "id": "982e126d-bb70-50a0-978c-a257ac63a4b4",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "052dedf0-a515-5072-95ac-e3ed06de8348",
+          "pipeline_run_id": "079eb8c0-671d-5810-8752-b9ec66a9a082",
+          "severity": "critical",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 01"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "SELECT customer_region FROM source.customer;",
+              "data": {},
+              "evidence_id": "60e78835-49ef-54bd-a1a3-82d7c3495486",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-01/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_01",
+              "id": "052dedf0-a515-5072-95ac-e3ed06de8348",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 01",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [
+            {
+              "data": {
+                "observation": "Schema snapshot from the failed run lists customer_id and email but not customer_region."
+              },
+              "evidence_id": "2e8aa06d-a1ea-5aad-ae0e-5350008be79b",
+              "source_ref": "fixture-01/evidence-03"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The nightly customer mart fails after the upstream customer feed changes its published columns.",
+      "scenario_id": "pipeline-failure-v1-01",
+      "severity": "critical",
+      "tags": [
+        "synthetic",
+        "schema_drift"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "0725ef9e-93ea-5e25-97d6-e5b3f069e51d",
+        "205ba9de-7f1a-53a6-80e4-49d93f132a01",
+        "faf95a2b-5244-5553-8f20-01d41ba6d8b7"
+      ],
+      "failure_category": "missing_upstream_data",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "0725ef9e-93ea-5e25-97d6-e5b3f069e51d",
+          "205ba9de-7f1a-53a6-80e4-49d93f132a01",
+          "faf95a2b-5244-5553-8f20-01d41ba6d8b7"
+        ],
+        "explanation": "The run metadata expects the 2025-03-14 partition, and the source availability check reports that partition is absent.",
+        "primary_root_cause": "source_partition_absent"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "d1377605-55be-50aa-9642-007350151eac",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-02",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_02",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "0725ef9e-93ea-5e25-97d6-e5b3f069e51d",
+              "message": "Expected source partition 2025-03-14 was not found.",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-02/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "0725ef9e-93ea-5e25-97d6-e5b3f069e51d",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-02/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "205ba9de-7f1a-53a6-80e4-49d93f132a01",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-02/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "execution_metadata",
+            "id": "faf95a2b-5244-5553-8f20-01d41ba6d8b7",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-02/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "execution_metadata": 1,
+            "pipeline_logs": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-02-run-001",
+              "id": "bb9433bd-5c20-5bb6-ad7c-f8aa25bcb27f",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-02-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_02",
+              "task_name": "task_02",
+              "task_run_id": "cf1a8ee6-7908-5ab0-bfa1-966e114ef73e",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The daily sales aggregation receives no rows for the expected business date.",
+          "failed_task_run_id": "cf1a8ee6-7908-5ab0-bfa1-966e114ef73e",
+          "failure_classification": null,
+          "id": "29c5b877-28a1-5642-afa3-f362d05e96fc",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "27345daa-f216-5e80-a5fb-1f7e1c5f42ee",
+          "pipeline_run_id": "bb9433bd-5c20-5bb6-ad7c-f8aa25bcb27f",
+          "severity": "high",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 02"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "source partition date=2025-03-14 status=absent; aggregate task received 0 rows",
+              "data": {},
+              "evidence_id": "205ba9de-7f1a-53a6-80e4-49d93f132a01",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-02/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_02",
+              "id": "27345daa-f216-5e80-a5fb-1f7e1c5f42ee",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 02",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The daily sales aggregation receives no rows for the expected business date.",
+      "scenario_id": "pipeline-failure-v1-02",
+      "severity": "high",
+      "tags": [
+        "synthetic",
+        "missing_upstream_data"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "72ed88c6-d4eb-5b25-97a5-385ab62aa230",
+        "250207eb-0264-5ef7-9e16-35de77fecf94",
+        "f1f26882-a447-508d-bf07-3efd91f4a4c6"
+      ],
+      "failure_category": "permission_failure",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "72ed88c6-d4eb-5b25-97a5-385ab62aa230",
+          "250207eb-0264-5ef7-9e16-35de77fecf94",
+          "f1f26882-a447-508d-bf07-3efd91f4a4c6"
+        ],
+        "explanation": "The warehouse reports permission denied for the exact source relation used by the failed task.",
+        "primary_root_cause": "warehouse_select_privilege_revoked"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "de93726e-9490-5d3f-ae55-00ca6becd511",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-03",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_03",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "72ed88c6-d4eb-5b25-97a5-385ab62aa230",
+              "message": "permission denied for relation inventory_snapshot",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-03/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "72ed88c6-d4eb-5b25-97a5-385ab62aa230",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-03/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "250207eb-0264-5ef7-9e16-35de77fecf94",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-03/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_configuration",
+            "id": "f1f26882-a447-508d-bf07-3efd91f4a4c6",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-03/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "pipeline_configuration": 1,
+            "pipeline_logs": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-03-run-001",
+              "id": "580fea72-28d2-5889-b5a2-c85ea2dd17bc",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-03-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_03",
+              "task_name": "task_03",
+              "task_run_id": "5c278789-e6f1-5127-884e-f46c134b1204",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The inventory pipeline cannot read its warehouse source table after a role change.",
+          "failed_task_run_id": "5c278789-e6f1-5127-884e-f46c134b1204",
+          "failure_classification": null,
+          "id": "81e01ce3-c874-575e-b6fc-b994814e580a",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "e43a8d3d-72e0-5b16-b185-10f262ee7fb5",
+          "pipeline_run_id": "580fea72-28d2-5889-b5a2-c85ea2dd17bc",
+          "severity": "high",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 03"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "SQLSTATE 42501 while reading warehouse.inventory_snapshot",
+              "data": {},
+              "evidence_id": "250207eb-0264-5ef7-9e16-35de77fecf94",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-03/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_03",
+              "id": "e43a8d3d-72e0-5b16-b185-10f262ee7fb5",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 03",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The inventory pipeline cannot read its warehouse source table after a role change.",
+      "scenario_id": "pipeline-failure-v1-03",
+      "severity": "high",
+      "tags": [
+        "synthetic",
+        "permission_failure"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "b1046b34-330e-5fe8-aea6-2af1073d6789",
+        "d9a3a85e-71ae-52d0-8c5c-360208293b76",
+        "2f8614a3-0071-5a9e-8769-41059a0a7eb5"
+      ],
+      "failure_category": "database_connectivity",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "b1046b34-330e-5fe8-aea6-2af1073d6789",
+          "d9a3a85e-71ae-52d0-8c5c-360208293b76",
+          "2f8614a3-0071-5a9e-8769-41059a0a7eb5"
+        ],
+        "explanation": "Connection attempts to the configured warehouse endpoint are refused before query execution.",
+        "primary_root_cause": "warehouse_connection_refused"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "2099570e-9eb9-5ace-8678-e35258177164",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-04",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_04",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "b1046b34-330e-5fe8-aea6-2af1073d6789",
+              "message": "connection to warehouse.internal:5432 refused",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-04/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "b1046b34-330e-5fe8-aea6-2af1073d6789",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-04/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "d9a3a85e-71ae-52d0-8c5c-360208293b76",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-04/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "execution_metadata",
+            "id": "2f8614a3-0071-5a9e-8769-41059a0a7eb5",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-04/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "execution_metadata": 1,
+            "pipeline_logs": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-04-run-001",
+              "id": "0eb5f0b1-c3fe-5a05-88f7-c456c926fd2e",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-04-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_04",
+              "task_name": "task_04",
+              "task_run_id": "9980a5d9-721e-5317-b2b7-636af87d5179",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The finance pipeline cannot establish a database connection during extract.",
+          "failed_task_run_id": "9980a5d9-721e-5317-b2b7-636af87d5179",
+          "failure_classification": null,
+          "id": "74f26ca5-73b2-5b2b-b7a4-c9054a08d7a5",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "0a6ad6fa-7cc5-54f7-a3a2-b05b37c67984",
+          "pipeline_run_id": "0eb5f0b1-c3fe-5a05-88f7-c456c926fd2e",
+          "severity": "critical",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 04"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "extract attempt 1: connect refused; attempt 2: connect refused",
+              "data": {},
+              "evidence_id": "d9a3a85e-71ae-52d0-8c5c-360208293b76",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-04/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_04",
+              "id": "0a6ad6fa-7cc5-54f7-a3a2-b05b37c67984",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 04",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The finance pipeline cannot establish a database connection during extract.",
+      "scenario_id": "pipeline-failure-v1-04",
+      "severity": "critical",
+      "tags": [
+        "synthetic",
+        "database_connectivity"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "8163ec24-4112-5d07-9b99-dc183d963ecd",
+        "d4ab7970-99fe-5e03-b435-e98baf82431a",
+        "b36c9af5-e3bf-5e0b-bb81-3c6f99ee7550"
+      ],
+      "failure_category": "resource_exhaustion",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "8163ec24-4112-5d07-9b99-dc183d963ecd",
+          "d4ab7970-99fe-5e03-b435-e98baf82431a",
+          "b36c9af5-e3bf-5e0b-bb81-3c6f99ee7550"
+        ],
+        "explanation": "The worker termination record reports an out-of-memory kill during the sort step.",
+        "primary_root_cause": "worker_memory_limit_exceeded"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "bb3f55e7-1992-5999-bcd7-73248edd8b04",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-05",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_05",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "8163ec24-4112-5d07-9b99-dc183d963ecd",
+              "message": "worker process terminated with exit code 137",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-05/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "8163ec24-4112-5d07-9b99-dc183d963ecd",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-05/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "d4ab7970-99fe-5e03-b435-e98baf82431a",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-05/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "task_failure",
+            "id": "b36c9af5-e3bf-5e0b-bb81-3c6f99ee7550",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-05/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "pipeline_logs": 1,
+            "task_failure": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-05-run-001",
+              "id": "a30c9484-0434-5d49-9df0-3b0cef322322",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-05-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_05",
+              "task_name": "task_05",
+              "task_run_id": "df1cdbd4-749b-5867-9939-a2013ce4e091",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "A large backfill task is terminated while sorting its intermediate dataset.",
+          "failed_task_run_id": "df1cdbd4-749b-5867-9939-a2013ce4e091",
+          "failure_classification": null,
+          "id": "80862fc9-3cc1-5620-8cb5-6587a25961d0",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "c71ced25-aaa7-563e-a46a-b44c4e57d7e7",
+          "pipeline_run_id": "a30c9484-0434-5d49-9df0-3b0cef322322",
+          "severity": "high",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 05"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "container memory limit exceeded during sort; task process killed",
+              "data": {},
+              "evidence_id": "d4ab7970-99fe-5e03-b435-e98baf82431a",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-05/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_05",
+              "id": "c71ced25-aaa7-563e-a46a-b44c4e57d7e7",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 05",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "A large backfill task is terminated while sorting its intermediate dataset.",
+      "scenario_id": "pipeline-failure-v1-05",
+      "severity": "high",
+      "tags": [
+        "synthetic",
+        "resource_exhaustion"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "6ca0e78f-76ec-524a-8381-724f960bdb05",
+        "583b620b-60b4-5a12-9c0a-dad2a2c57b31",
+        "4e801e19-7409-550e-a552-ceaf9014edf4"
+      ],
+      "failure_category": "dependency_failure",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "6ca0e78f-76ec-524a-8381-724f960bdb05",
+          "583b620b-60b4-5a12-9c0a-dad2a2c57b31",
+          "4e801e19-7409-550e-a552-ceaf9014edf4"
+        ],
+        "explanation": "The task graph marks the dimension refresh as a prerequisite, and the run records it failed before reporting was skipped.",
+        "primary_root_cause": "required_dimension_refresh_failed"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "b87e74a8-0e89-55da-b04c-be55e2276a14",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-06",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_06",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "6ca0e78f-76ec-524a-8381-724f960bdb05",
+              "message": "upstream task refresh_dimensions failed; report task was not scheduled",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-06/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "6ca0e78f-76ec-524a-8381-724f960bdb05",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-06/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "583b620b-60b4-5a12-9c0a-dad2a2c57b31",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-06/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "lineage",
+            "id": "4e801e19-7409-550e-a552-ceaf9014edf4",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-06/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "lineage": 1,
+            "pipeline_logs": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-06-run-001",
+              "id": "ffeb21dd-ffee-55c3-8c0c-23d1407929b5",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-06-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_06",
+              "task_name": "task_06",
+              "task_run_id": "8eb8f8b0-53f2-5227-bdba-5ae229455bfb",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The reporting task is skipped after its required dimension refresh fails.",
+          "failed_task_run_id": "8eb8f8b0-53f2-5227-bdba-5ae229455bfb",
+          "failure_classification": null,
+          "id": "e1006b53-9e5d-584f-a2d5-d6f7d2c4cd26",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "81a3d0fd-9213-5c7f-a7b9-5cf230f7ffbb",
+          "pipeline_run_id": "ffeb21dd-ffee-55c3-8c0c-23d1407929b5",
+          "severity": "high",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 06"
+        },
+        "lineage_context": {
+          "items": [
+            {
+              "data": {
+                "observation": "The configured dependency edge connects refresh_dimensions to publish_report."
+              },
+              "evidence_id": "4e801e19-7409-550e-a552-ceaf9014edf4",
+              "source_ref": "fixture-06/evidence-03"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "dependency refresh_dimensions status=failed; publish_report status=upstream_failed",
+              "data": {},
+              "evidence_id": "583b620b-60b4-5a12-9c0a-dad2a2c57b31",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-06/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_06",
+              "id": "81a3d0fd-9213-5c7f-a7b9-5cf230f7ffbb",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 06",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The reporting task is skipped after its required dimension refresh fails.",
+      "scenario_id": "pipeline-failure-v1-06",
+      "severity": "high",
+      "tags": [
+        "synthetic",
+        "dependency_failure"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "0993f1c2-2675-5ca4-acc2-48b9dc85a5d2",
+        "2a712ec9-f2ec-51f6-a573-95bb5f1bc701",
+        "b3d295c5-1e6a-5048-b54d-f6096bb616d1"
+      ],
+      "failure_category": "malformed_input",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "0993f1c2-2675-5ca4-acc2-48b9dc85a5d2",
+          "2a712ec9-f2ec-51f6-a573-95bb5f1bc701",
+          "b3d295c5-1e6a-5048-b54d-f6096bb616d1"
+        ],
+        "explanation": "The parser identifies the timestamp field and offending input format in the failed record.",
+        "primary_root_cause": "invalid_event_timestamp"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "8e54f4b0-7c34-5273-8b63-04276daee76a",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-07",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_07",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "0993f1c2-2675-5ca4-acc2-48b9dc85a5d2",
+              "message": "invalid input syntax for type timestamp: \"yesterday-ish\"",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-07/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "0993f1c2-2675-5ca4-acc2-48b9dc85a5d2",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-07/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "2a712ec9-f2ec-51f6-a573-95bb5f1bc701",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-07/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "task_failure",
+            "id": "b3d295c5-1e6a-5048-b54d-f6096bb616d1",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-07/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "pipeline_logs": 1,
+            "task_failure": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-07-run-001",
+              "id": "7a52455b-5f87-52eb-adca-7abab13a55ef",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-07-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_07",
+              "task_name": "task_07",
+              "task_run_id": "a4e66fdf-e031-575b-af7e-aec577b7aca2",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "A clickstream batch fails when one event contains an invalid timestamp string.",
+          "failed_task_run_id": "a4e66fdf-e031-575b-af7e-aec577b7aca2",
+          "failure_classification": null,
+          "id": "e7e36b89-a780-524b-a4e4-3407b1873f65",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "5b30ea81-f109-5a8e-8217-c403d8eb9e1b",
+          "pipeline_run_id": "7a52455b-5f87-52eb-adca-7abab13a55ef",
+          "severity": "medium",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 07"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "event_id=evt-203 timestamp=\"yesterday-ish\" rejected by parser",
+              "data": {},
+              "evidence_id": "2a712ec9-f2ec-51f6-a573-95bb5f1bc701",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-07/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_07",
+              "id": "5b30ea81-f109-5a8e-8217-c403d8eb9e1b",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 07",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "A clickstream batch fails when one event contains an invalid timestamp string.",
+      "scenario_id": "pipeline-failure-v1-07",
+      "severity": "medium",
+      "tags": [
+        "synthetic",
+        "malformed_input"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "29bb7c8c-2223-59a8-89a4-6c686244973b",
+        "14cd285c-771e-578a-9255-11779cdf8193",
+        "33e47ca6-0652-5055-be98-a280a3fbf384"
+      ],
+      "failure_category": "upstream_timeout",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "29bb7c8c-2223-59a8-89a4-6c686244973b",
+          "14cd285c-771e-578a-9255-11779cdf8193",
+          "33e47ca6-0652-5055-be98-a280a3fbf384"
+        ],
+        "explanation": "The upstream request log records a read timeout for the attribution export endpoint.",
+        "primary_root_cause": "attribution_export_read_timeout"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "beae34b1-32cc-52f6-9b31-2b15489f6216",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-08",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_08",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "29bb7c8c-2223-59a8-89a4-6c686244973b",
+              "message": "read timeout fetching attribution export after 30 seconds",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-08/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "29bb7c8c-2223-59a8-89a4-6c686244973b",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-08/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "14cd285c-771e-578a-9255-11779cdf8193",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-08/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "execution_metadata",
+            "id": "33e47ca6-0652-5055-be98-a280a3fbf384",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-08/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "execution_metadata": 1,
+            "pipeline_logs": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-08-run-001",
+              "id": "0bfef614-56c3-5d8b-9a61-3e1f4ecd1bfd",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-08-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_08",
+              "task_name": "task_08",
+              "task_run_id": "a25ed09b-ebaa-59e6-93b7-7dab795efe39",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The campaign pipeline exceeds its read timeout while requesting the upstream attribution export.",
+          "failed_task_run_id": "a25ed09b-ebaa-59e6-93b7-7dab795efe39",
+          "failure_classification": null,
+          "id": "6366f094-986c-564f-ba0e-dc6a10a94ce1",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "56e4c4a3-0e0e-5e9a-a02c-d0b290cf61fe",
+          "pipeline_run_id": "0bfef614-56c3-5d8b-9a61-3e1f4ecd1bfd",
+          "severity": "high",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 08"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "GET /exports/attribution timed out after 30s; retry budget exhausted",
+              "data": {},
+              "evidence_id": "14cd285c-771e-578a-9255-11779cdf8193",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-08/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_08",
+              "id": "56e4c4a3-0e0e-5e9a-a02c-d0b290cf61fe",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 08",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The campaign pipeline exceeds its read timeout while requesting the upstream attribution export.",
+      "scenario_id": "pipeline-failure-v1-08",
+      "severity": "high",
+      "tags": [
+        "synthetic",
+        "upstream_timeout"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "4207e84b-bae1-580c-85d9-b8c3bf188e18",
+        "14c11aca-a166-50b6-8d20-656d566f2b8e",
+        "7557487a-f577-50fa-8b42-55e4f6aade6f"
+      ],
+      "failure_category": "data_contract_violation",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "4207e84b-bae1-580c-85d9-b8c3bf188e18",
+          "14c11aca-a166-50b6-8d20-656d566f2b8e",
+          "7557487a-f577-50fa-8b42-55e4f6aade6f"
+        ],
+        "explanation": "The validation evidence names the unsupported code and the contract restricts values to ISO currency codes.",
+        "primary_root_cause": "unsupported_currency_code"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "d1dcc8a9-5850-58e3-a08f-e951f42fc0c8",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-09",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_09",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "4207e84b-bae1-580c-85d9-b8c3bf188e18",
+              "message": "currency_code \"ZZZ\" is not in the accepted currency set",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-09/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "4207e84b-bae1-580c-85d9-b8c3bf188e18",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-09/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "14c11aca-a166-50b6-8d20-656d566f2b8e",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-09/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "schema_snapshot",
+            "id": "7557487a-f577-50fa-8b42-55e4f6aade6f",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-09/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "pipeline_logs": 1,
+            "schema_snapshot": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-09-run-001",
+              "id": "5285069c-6103-52ea-a197-12668b7bbb16",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-09-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_09",
+              "task_name": "task_09",
+              "task_run_id": "80b82156-fef7-5304-ac96-85b59b75ad6e",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The payments pipeline rejects records whose currency code is outside the published contract.",
+          "failed_task_run_id": "80b82156-fef7-5304-ac96-85b59b75ad6e",
+          "failure_classification": null,
+          "id": "04836f41-4da9-56d7-8226-e6388ad351ff",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "2f826797-4b9b-5159-a169-9e6efd0a7d9b",
+          "pipeline_run_id": "5285069c-6103-52ea-a197-12668b7bbb16",
+          "severity": "high",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 09"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "contract validation failed: field=currency_code value=ZZZ record_count=4",
+              "data": {},
+              "evidence_id": "14c11aca-a166-50b6-8d20-656d566f2b8e",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-09/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_09",
+              "id": "2f826797-4b9b-5159-a169-9e6efd0a7d9b",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 09",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [
+            {
+              "data": {
+                "observation": "The input contract and validation output agree that currency_code is invalid for four records."
+              },
+              "evidence_id": "7557487a-f577-50fa-8b42-55e4f6aade6f",
+              "source_ref": "fixture-09/evidence-03"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The payments pipeline rejects records whose currency code is outside the published contract.",
+      "scenario_id": "pipeline-failure-v1-09",
+      "severity": "high",
+      "tags": [
+        "synthetic",
+        "data_contract_violation"
+      ]
+    },
+    {
+      "dataset_version": "v1",
+      "expected_evidence_ids": [
+        "5a123d38-1b79-5170-8c37-ca02c7bcce7c",
+        "48ad7aca-c808-5c38-bf1a-81a73597453e",
+        "3129deac-6f23-50ac-b78a-97b5bc5d424c"
+      ],
+      "failure_category": "configuration_error",
+      "ground_truth": {
+        "acceptable_root_causes": [],
+        "expected_evidence_ids": [
+          "5a123d38-1b79-5170-8c37-ca02c7bcce7c",
+          "48ad7aca-c808-5c38-bf1a-81a73597453e",
+          "3129deac-6f23-50ac-b78a-97b5bc5d424c"
+        ],
+        "explanation": "The configuration parser points to the schedule field and rejects its five-field expression.",
+        "primary_root_cause": "invalid_schedule_expression"
+      },
+      "investigation_context": {
+        "collection_metadata": {
+          "built_at": "2025-03-15T02:30:00+00:00",
+          "fixture": true,
+          "pattern_redaction": "enabled; not complete secret detection"
+        },
+        "configuration": {
+          "items": [
+            {
+              "config_id": "e8f0e662-c242-56a2-b854-b5fc6485e094",
+              "content": "definition_version: 1",
+              "content_hash": "synthetic-10",
+              "historical_for_failed_run": false,
+              "is_current": true,
+              "target_key": "fixture_dag_10",
+              "target_type": "pipeline",
+              "version": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "errors": {
+          "items": [
+            {
+              "data": {},
+              "error_type": "error_message",
+              "evidence_id": "5a123d38-1b79-5170-8c37-ca02c7bcce7c",
+              "message": "invalid schedule expression: \"0 25 * *\"",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-10/evidence-01"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "evidence_references": [
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "error_message",
+            "id": "5a123d38-1b79-5170-8c37-ca02c7bcce7c",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-10/evidence-01"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_logs",
+            "id": "48ad7aca-c808-5c38-bf1a-81a73597453e",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-10/evidence-02"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "pipeline_configuration",
+            "id": "3129deac-6f23-50ac-b78a-97b5bc5d424c",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-10/evidence-03"
+          }
+        ],
+        "evidence_summary": {
+          "by_type": {
+            "error_message": 1,
+            "pipeline_configuration": 1,
+            "pipeline_logs": 1
+          },
+          "count": 3,
+          "truncated": false
+        },
+        "failed_run": {
+          "items": [
+            {
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_run_id": "fixture-10-run-001",
+              "id": "8dead0e2-e678-51e8-bf5b-81a7b8a7af0e",
+              "metadata": {
+                "fixture": true,
+                "trigger": "scheduled"
+              },
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "failed_tasks": {
+          "items": [
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "fixture-10-task-attempt-1",
+              "failed": true,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "failed",
+              "task_id": "task_10",
+              "task_name": "task_10",
+              "task_run_id": "48104772-10eb-5df8-989b-9e5711eb2f3c",
+              "task_type": "transform",
+              "try_number": 1
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "historical_runs": {
+          "items": [],
+          "reason": "No earlier fixture run is supplied.",
+          "status": "unavailable"
+        },
+        "incident": {
+          "created_at": "2025-03-15T02:30:00+00:00",
+          "description": "The scheduled marketing pipeline cannot load because its configured schedule expression is malformed.",
+          "failed_task_run_id": "48104772-10eb-5df8-989b-9e5711eb2f3c",
+          "failure_classification": null,
+          "id": "71bb10be-850b-5f85-a886-2bf165fbd0ac",
+          "opened_at": "2025-03-15T02:30:00+00:00",
+          "organization_id": "9899636e-193b-590a-932f-7fda7e85145a",
+          "pipeline_id": "56f3467f-d4f5-5a05-9ef2-71cf5d8d828f",
+          "pipeline_run_id": "8dead0e2-e678-51e8-bf5b-81a7b8a7af0e",
+          "severity": "medium",
+          "source": "synthetic_evaluation_fixture",
+          "status": "new",
+          "title": "Synthetic pipeline incident 10"
+        },
+        "lineage_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "logs": {
+          "items": [
+            {
+              "content": "configuration validation failed at schedule; expected five fields",
+              "data": {},
+              "evidence_id": "48ad7aca-c808-5c38-bf1a-81a73597453e",
+              "excerpt": "tail",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-10/evidence-02",
+              "truncated": false
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "missing_information": [
+          "historical_runs"
+        ],
+        "pipeline": {
+          "items": [
+            {
+              "external_dag_id": "fixture_dag_10",
+              "id": "56f3467f-d4f5-5a05-9ef2-71cf5d8d828f",
+              "metadata": {
+                "fixture": true
+              },
+              "name": "Synthetic pipeline 10",
+              "orchestrator": "airflow",
+              "warehouse_type": "postgres"
+            }
+          ],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_context": {
+          "items": [],
+          "reason": null,
+          "status": "available"
+        },
+        "schema_version": "1.0"
+      },
+      "scenario_description": "The scheduled marketing pipeline cannot load because its configured schedule expression is malformed.",
+      "scenario_id": "pipeline-failure-v1-10",
+      "severity": "medium",
+      "tags": [
+        "synthetic",
+        "configuration_error"
+      ]
+    }
+  ]
+}

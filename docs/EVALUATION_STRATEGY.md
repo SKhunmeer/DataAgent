@@ -1,6 +1,6 @@
 # DataSentinel — Evaluation Strategy
 
-Status: Draft for review. Version 0.1. No evaluation has been run. This document defines the benchmark and metrics only. It does not report any results.
+Status: Strategy draft for review. Version 0.1. No AI evaluation has been run. Offline dataset validation and investigation metrics are implemented in [`docs/evaluation/methodology.md`](evaluation/methodology.md); this document still describes future fix and recovery evaluation beyond that foundation.
 
 ## 1. Goals
 
@@ -136,7 +136,7 @@ Report both on the same scenarios and configuration. Do not compare against numb
 Assumptions:
 - A-1: 60 scenarios is the MVP target within the 50–100 range.
 - A-2: A simulated Airflow target and local PostgreSQL warehouse are enough for benchmark recovery tests.
-- A-3: A scoring script will be written with the evaluation harness later (not part of this document task).
+- A-3: Investigation scoring is implemented in `backend/app/evaluation`; scoring for fixes, validation, and recovery remains future work.
 
 Open decisions:
 - D-1: Who reviews fix acceptance for the benchmark (the developer alone, or an external reviewer).
