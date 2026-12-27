@@ -105,6 +105,12 @@ class PipelineRun(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
         UniqueConstraint("pipeline_id", "external_run_id"),
         Index("ix_pipeline_runs_organization_id", "organization_id"),
         Index("ix_pipeline_runs_pipeline_id_started_at", "pipeline_id", text("started_at DESC")),
+        Index(
+            "uq_pipeline_runs_active_per_pipeline",
+            "pipeline_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
     )
 
 

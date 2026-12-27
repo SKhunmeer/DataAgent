@@ -64,9 +64,7 @@ class Incident(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
             "'rejected','recovering','resolved','needs_attention','closed')",
             name="status_allowed",
         ),
-        CheckConstraint(
-            "severity IN ('low','medium','high','critical')", name="severity_allowed"
-        ),
+        CheckConstraint("severity IN ('low','medium','high','critical')", name="severity_allowed"),
         Index(
             "ix_incidents_organization_id_status_created_at",
             "organization_id",

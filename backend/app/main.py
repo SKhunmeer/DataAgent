@@ -1,11 +1,98 @@
-from fastapi import FastAPI
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.api.v1 import api_router
 from app.config import get_settings
+from app.errors import AppError
+from app.observability.logging import configure_logging
+from app.observability.metrics import metrics
 
-settings = get_settings()
-app = FastAPI(title=settings.app_name)
+
+def _error_response(
+    status_code: int, code: str, message: str, details: dict[str, object] | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": {"code": code, "message": message, "details": details or {}}},
+    )
 
 
-@app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    stop_event: asyncio.Event | None = None
+    worker_task: asyncio.Task[None] | None = None
+    if settings.worker_enabled:
+        from app.workers.runner import build_worker
+
+        stop_event = asyncio.Event()
+        worker_task = asyncio.create_task(build_worker().run_forever(stop_event))
+    try:
+        yield
+    finally:
+        if stop_event is not None and worker_task is not None:
+            stop_event.set()
+            await worker_task
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    app = FastAPI(title=settings.app_name, lifespan=_lifespan)
+
+    @app.exception_handler(AppError)
+    async def _handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message, exc.details)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _handle_http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+        message = exc.detail if isinstance(exc.detail, str) else "Request failed."
+        return _error_response(exc.status_code, code, message)
+
+    @app.exception_handler(RequestValidationError)
+    async def _handle_validation_error(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return _error_response(
+            422,
+            "validation_error",
+            "Request validation failed.",
+            {"errors": jsonable_encoder(exc.errors())},
+        )
+
+    @app.middleware("http")
+    async def _record_metrics(request: Request, call_next):  # type: ignore[no-untyped-def]
+        response = await call_next(request)
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")
+        metrics.incr(
+            "datasentinel_http_requests_total",
+            method=request.method,
+            path=path,
+            status=str(response.status_code),
+        )
+        return response
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    async def prometheus_metrics() -> PlainTextResponse:
+        return PlainTextResponse(
+            metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8"
+        )
+
+    app.include_router(api_router)
+    return app
+
+
+app = create_app()

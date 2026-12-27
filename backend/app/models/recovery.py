@@ -55,9 +55,7 @@ class ProposedFix(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
             "action_type IN ('patch_sql','patch_dag_config','retry_task')",
             name="action_type_allowed",
         ),
-        CheckConstraint(
-            "risk_level IN ('low','medium','high')", name="risk_level_allowed"
-        ),
+        CheckConstraint("risk_level IN ('low','medium','high')", name="risk_level_allowed"),
         CheckConstraint(
             "status IN ('draft','policy_blocked','validating','validated','validation_failed',"
             "'awaiting_approval','approved','rejected','executed','failed')",
