@@ -15,7 +15,8 @@ from app.models.incident import EvidenceItem, LineageEdge
 from app.models.pipeline import Pipeline, PipelineConfig, PipelineRun, PipelineTask, TaskRun
 from app.observability.metrics import metrics
 from app.schemas.investigation import ContextSection, EvidenceReference, InvestigationContext
-from app.services.incidents import _bounded_json, _redact_text, get_incident
+from app.security.redaction import bounded_json, redact_text
+from app.services.incidents import get_incident
 from app.services.tenant import scoped_select
 
 logger = logging.getLogger("datasentinel.investigation_context")
@@ -47,7 +48,7 @@ def _duration(start: datetime | None, end: datetime | None) -> float | None:
 
 
 def _bounded_data(data: dict[str, Any]) -> dict[str, Any]:
-    safe = _bounded_json(data)
+    safe = bounded_json(data)
     encoded = json.dumps(safe, sort_keys=True, separators=(",", ":"), default=str)
     if len(encoded) <= 1_500:
         return safe
@@ -157,7 +158,7 @@ async def build_investigation_context(
                             "task_id": definition.external_task_id,
                             "status": task.status,
                             "try_number": task.try_number,
-                            "error": _redact_text(task.error_summary, 500)
+                            "error": redact_text(task.error_summary, 500)
                             if task.error_summary
                             else None,
                         }
@@ -183,7 +184,7 @@ async def build_investigation_context(
                 "duration_seconds": _duration(task.started_at, task.ended_at),
                 "dependencies": definition.depends_on_task_ids,
                 "try_number": task.try_number,
-                "external_task_run_id": _redact_text(task.external_task_run_id, 300),
+                "external_task_run_id": redact_text(task.external_task_run_id, 300),
                 "failed": task.status in {"failed", "upstream_failed"},
             }
             for task, definition in task_rows
@@ -193,10 +194,10 @@ async def build_investigation_context(
                 "task_run_id": str(task.id),
                 "task_id": definition.external_task_id,
                 "error_type": "reported_error",
-                "message": _redact_text(task.error_summary, 4_000),
+                "message": redact_text(task.error_summary, 4_000),
                 "classification": incident.failure_classification,
                 "source": "task_run",
-                "source_ref": _redact_text(task.external_task_run_id, 300),
+                "source_ref": redact_text(task.external_task_run_id, 300),
             }
             for task, definition in task_rows
             if task.error_summary
@@ -205,9 +206,9 @@ async def build_investigation_context(
             {
                 "evidence_id": str(item.id),
                 "error_type": item.evidence_type,
-                "message": _redact_text(item.content, 4_000) if item.content else None,
-                "source": _redact_text(item.source, 120),
-                "source_ref": _redact_text(item.source_ref, 300) if item.source_ref else None,
+                "message": redact_text(item.content, 4_000) if item.content else None,
+                "source": redact_text(item.source, 120),
+                "source_ref": redact_text(item.source_ref, 300) if item.source_ref else None,
                 "data": _bounded_data(item.data),
             }
             for item in evidence
@@ -218,9 +219,9 @@ async def build_investigation_context(
                 "task_run_id": str(task.id),
                 "task_id": definition.external_task_id,
                 "source": "task_run",
-                "source_ref": _redact_text(task.external_task_run_id, 300),
+                "source_ref": redact_text(task.external_task_run_id, 300),
                 "excerpt": "tail",
-                "content": _redact_text(task.log_text[-MAX_LOG_CHARS:], MAX_LOG_CHARS),
+                "content": redact_text(task.log_text[-MAX_LOG_CHARS:], MAX_LOG_CHARS),
                 "truncated": len(task.log_text) > MAX_LOG_CHARS,
                 "full_log_size_bytes": task.log_size_bytes,
             }
@@ -230,10 +231,10 @@ async def build_investigation_context(
         log_items.extend(
             {
                 "evidence_id": str(item.id),
-                "source": _redact_text(item.source, 120),
-                "source_ref": _redact_text(item.source_ref, 300) if item.source_ref else None,
+                "source": redact_text(item.source, 120),
+                "source_ref": redact_text(item.source_ref, 300) if item.source_ref else None,
                 "excerpt": "evidence",
-                "content": _redact_text(item.content[-MAX_LOG_CHARS:], MAX_LOG_CHARS)
+                "content": redact_text(item.content[-MAX_LOG_CHARS:], MAX_LOG_CHARS)
                 if item.content
                 else None,
                 "truncated": bool(item.content and len(item.content) > MAX_LOG_CHARS),
@@ -246,7 +247,7 @@ async def build_investigation_context(
         history_items = [
             {
                 "run_id": str(history.id),
-                "external_run_id": _redact_text(history.external_run_id, 300),
+                "external_run_id": redact_text(history.external_run_id, 300),
                 "status": history.status,
                 "started_at": _iso(history.started_at),
                 "ended_at": _iso(history.ended_at),
@@ -259,11 +260,11 @@ async def build_investigation_context(
             {
                 "config_id": str(config.id),
                 "target_type": config.target_type,
-                "target_key": _redact_text(config.target_key, 300),
+                "target_key": redact_text(config.target_key, 300),
                 "version": config.version,
                 "content_hash": config.content_hash,
                 "is_current": True,
-                "content": _redact_text(config.content, 4_000),
+                "content": redact_text(config.content, 4_000),
                 "historical_for_failed_run": False,
             }
             for config in configs
@@ -291,9 +292,9 @@ async def build_investigation_context(
             {
                 "edge_id": str(edge.id),
                 "source_type": edge.source_type,
-                "source_key": _redact_text(edge.source_key, 300),
+                "source_key": redact_text(edge.source_key, 300),
                 "target_type": edge.target_type,
-                "target_key": _redact_text(edge.target_key, 300),
+                "target_key": redact_text(edge.target_key, 300),
                 "edge_type": edge.edge_type,
                 "metadata": _bounded_data(edge.metadata_),
             }
@@ -305,8 +306,8 @@ async def build_investigation_context(
             EvidenceReference(
                 id=item.id,
                 evidence_type=item.evidence_type,
-                source=_redact_text(item.source, 120),
-                source_ref=_redact_text(item.source_ref, 300) if item.source_ref else None,
+                source=redact_text(item.source, 120),
+                source_ref=redact_text(item.source_ref, 300) if item.source_ref else None,
                 observed_at=_utc(item.collected_at),
                 collected_at=_utc(item.created_at) or datetime.now(UTC),
             )
@@ -324,32 +325,34 @@ async def build_investigation_context(
                 "failed_task_run_id": str(incident.failed_task_run_id)
                 if incident.failed_task_run_id
                 else None,
-                "title": _redact_text(incident.title, 300),
-                "description": _redact_text(incident.description, 4_000)
+                "title": redact_text(incident.title, 300),
+                "description": redact_text(incident.description, 4_000)
                 if incident.description
                 else None,
                 "status": incident.status,
                 "severity": incident.severity,
-                "source": _redact_text(incident.source, 120),
+                "source": redact_text(incident.source, 120),
                 "failure_classification": incident.failure_classification,
                 "opened_at": _iso(incident.opened_at),
                 "created_at": _iso(incident.created_at),
             },
             pipeline=_section(
-                [{
-                    "id": str(pipeline.id),
-                    "name": _redact_text(pipeline.name, 300),
-                    "orchestrator": pipeline.orchestrator,
-                    "external_dag_id": _redact_text(pipeline.external_dag_id, 300),
-                    "warehouse_type": pipeline.warehouse_type,
-                    "metadata": _bounded_data(pipeline.metadata_),
-                }]
+                [
+                    {
+                        "id": str(pipeline.id),
+                        "name": redact_text(pipeline.name, 300),
+                        "orchestrator": pipeline.orchestrator,
+                        "external_dag_id": redact_text(pipeline.external_dag_id, 300),
+                        "warehouse_type": pipeline.warehouse_type,
+                        "metadata": _bounded_data(pipeline.metadata_),
+                    }
+                ]
             ),
             failed_run=_section(
                 [
                     {
                         "id": str(run.id),
-                        "external_run_id": _redact_text(run.external_run_id, 300),
+                        "external_run_id": redact_text(run.external_run_id, 300),
                         "status": run.status,
                         "started_at": _iso(run.started_at),
                         "ended_at": _iso(run.ended_at),

@@ -1,75 +1,102 @@
-# DataSentinel investigation evaluation methodology
+# DataSentinel evaluation methodology
 
-Status: evaluation infrastructure implemented; no AI model has been evaluated.
+Status: deterministic offline evaluation infrastructure is implemented. No AI model has
+been evaluated and this repository does not contain the investigation engine.
 
 ## Purpose and boundary
 
-This package gives future investigation implementations one offline scoring interface.
-It measures exact root-cause identification, ranked hypotheses, evidence grounding,
-abstention, and observed operational measurements. It does not call a model, read tenant
-data, modify incidents, or evaluate fixes and recovery.
+DataSentinel evaluates explanations of failed data pipelines: the underlying operational
+cause, its failing task or component, the evidence attached to each cause, downstream
+impact when lineage is known, and appropriate uncertainty. This is different from
+CodeScope-style code-review evaluation, which focuses on repository changes, defects,
+and review findings. DataSentinel does not score patch correctness or code-review quality.
 
-## Dataset and versioning
+The evaluator makes no model calls, reads no tenant records, and writes no production
+state. It validates static synthetic fixtures and versioned prediction JSON.
 
-`evals/datasets/v1/scenarios.json` is a static synthetic dataset with ten scenarios,
-one per supported failure category. `dataset_version` and each scenario's version must
-match. A v1 dataset must have exactly ten unique scenario IDs and cover all ten categories.
-Evidence IDs are stable UUIDs and expected IDs must exist in the scenario's
-`investigation_context.evidence_references`.
+## Dataset and versions
 
-`investigation_context` is validated using the production `InvestigationContext` Pydantic
-contract. Ground truth is a sibling field in the offline scenario document. A future model
-adapter must pass only `scenario.model_visible_context()` (or an equivalent serialization
-of that field), never the complete scenario. The loader rejects exact ground-truth strings
-found in the context and scans scenario content for credential patterns. Pattern matching
-is a guard against common mistakes, not complete secret detection.
+`evals/datasets/v1/scenarios.json` contains ten synthetic scenarios spanning the ten
+supported failure categories. `dataset_version` is `v1`; root-cause IDs belong to
+`pipeline-root-causes-v1`. Scenario IDs and evidence UUIDs are stable within this fixture.
+A v1 dataset must contain ten unique scenarios and all ten categories.
 
-Scenario authors should state one primary cause, keep labels and explanations out of the
-visible context, and cite only evidence that directly supports the cause. Alternative
-causes are allowed only where the evidence genuinely supports them. Current production
-context marks current configuration as nonhistorical; fixtures follow that contract and
-do not claim historical configuration snapshots.
+Each scenario uses the production `InvestigationContext` v1.0 contract. `ground_truth`,
+expected evidence, and scenario descriptions are offline-only siblings; an implementation
+must receive only the context via the model-input projection. Dataset validation rejects
+labels and explanations found verbatim in model-visible context, invalid references,
+credential-shaped values, and inconsistent localization/lineage annotations.
 
-## Prediction file
+Ground truth should be written from evidence that is actually present. One primary cause
+is required. A second identity is acceptable only when the taxonomy or scenario explicitly
+approves it. Include contradictory facts where realistic; record insufficient-information
+cases instead of guessing. Dataset fixtures must remain synthetic and avoid personal or
+production data.
 
-Predictions are versioned JSON with `schema_version`, `dataset_version`, and a list of
-`EvaluationPrediction` records. Each record captures the model and prompt identifiers,
-ranked causes, evidence UUID citations, abstention, execution status, and optional measured
-latency, token usage, and cost. Unknown citation UUIDs are accepted as prediction output
-and scored as unsupported citations. Duplicate citations and duplicate predictions are
-rejected. Missing measurements stay `null`.
+## Root-cause taxonomy and scoring
 
-## Metric definitions
+Root causes are stable machine-readable IDs in `backend/app/evaluation/taxonomy.py`; labels
+and descriptions are for people. The taxonomy is specific to pipeline reliability (for
+example, `source_partition_absent` and `warehouse_connection_refused`). It is versioned
+independently from the dataset. Equivalent IDs are explicitly declared in the taxonomy;
+scenario ground truth can also list accepted IDs. Legacy string predictions are supported
+only when they exactly match a registered ID or label. No fuzzy text normalization occurs.
 
-- **Root-cause accuracy:** successful, non-abstained predictions whose
-  `predicted_root_cause` exactly matches the primary label, divided by all scenarios.
-  Failed and missing executions are misses.
-- **Top-k accuracy:** successful, non-abstained predictions with the primary or an
-  explicitly acceptable cause among the first k entries ordered by rank, divided by all
-  scenarios. Failed and missing executions are misses.
-- **Evidence precision:** expected citations correctly cited divided by all cited UUIDs.
-  Unknown citations and citations from failed executions are false positives. No citations
-  yields zero precision.
-- **Evidence recall:** correctly cited expected UUIDs divided by all expected UUIDs across
-  the dataset. Missing and failed predictions contribute no hits.
-- **Evidence F1:** harmonic mean of the aggregate evidence precision and recall; zero if
-  both are zero.
-- **Abstention rate:** explicitly abstained predictions divided by all scenarios. A failed
-  or missing execution is not an abstention.
-- **Latency:** arithmetic mean over supplied latency measurements. P50 is emitted with at
-  least two observations; p95 is emitted with at least twenty. Percentiles use linear
-  interpolation over sorted observations.
-- **Token usage and cost:** sums of values that were supplied. Input and output token totals
-  are independently nullable; `total_tokens` is the sum of supplied input and output
-  measurements, so it may be partial. No price is inferred from model names.
+- **Root-cause accuracy:** successful, non-abstained predictions whose primary cause ID is
+  the primary or explicitly accepted identity, divided by all scenarios. Failed and missing
+  predictions are misses.
+- **Top-k accuracy:** whether an accepted identity appears in the first k ranked hypotheses,
+  divided by all scenarios. Failed and abstained predictions do not score a hit.
 
-Accuracy and evidence recall use the full dataset as their denominator so incomplete runs
-cannot appear more accurate. Evidence precision is micro-aggregated. These choices should
-be revisited if a future benchmark needs per-category confidence intervals or macro scores.
+Unknown cause IDs are never mapped to a nearby category or rewarded for a vague explanation.
+A model-reported confidence is not a calibrated probability.
+
+## Evidence attribution
+
+The existing **evidence precision**, **recall**, and **F1** remain UUID overlap metrics.
+Precision is expected IDs cited divided by distinct cited IDs. Recall is expected IDs cited
+divided by expected IDs. These metrics measure citation overlap only; they do not prove a
+citation entails a claim.
+
+A structured claim may bind a root-cause ID, evidence UUIDs, a relationship (`supports`,
+`contradicts`, or `contextual`), and a short rationale. The validator checks references,
+claim uniqueness, ranked-cause linkage, and ground-truth leakage. Attribution precision,
+recall, and F1 compare the `(cause ID, evidence UUID, relationship)` tuples to labelled
+expectations, using only explicit approved cause equivalences. This is deterministic
+attribution consistency, not semantic evidence understanding. **Citation validity** reports
+the share of cited IDs found in the scenario context. Semantic entailment and quote-span
+assessment require a future human or separately specified evaluator.
+
+## Data-reliability dimensions
+
+- **Failure localization:** exact match to an annotated pipeline/task/dataset/service ID.
+  It is unavailable for scenarios without a localization label.
+- **False attribution:** share of component IDs named by a prediction that match a component
+  explicitly labelled healthy. It is available only for scenarios with healthy-component
+  labels. Unannotated components are not treated as healthy.
+- **Downstream impact:** exact status and target-set match for `known` and `no_impact`
+  labels. `unknown` means lineage evidence cannot establish impact and is excluded from the
+  denominator. No-impact labels require an explicit complete lineage assessment. Absence of
+  lineage is never treated as no impact.
+- **Abstention rate:** successful explicit abstentions divided by successful predictions.
+- **Abstention accuracy:** correct abstain/answer behavior divided by scenarios with an
+  explicit `should_abstain` label. Failed and missing runs are incorrect.
+
+Recovery recommendation validity and recovery execution success are future extensions;
+DataSentinel does not implement remediation in this scope.
+
+## Operational measurements and reporting
+
+Latency is the arithmetic mean of supplied measurements. P50 is reported with at least two
+observations and p95 with at least twenty, using linear interpolation. Token totals and cost
+are sums of only supplied values. Missing usage stays null; the evaluator does not infer
+pricing from model names. Reports include dataset/evaluator/taxonomy versions, timestamp,
+scenario-level outcomes, failed/missing IDs, and reasons for unavailable metrics. Fix
+`--evaluated-at` to make JSON output deterministic for identical inputs.
 
 ## Running an evaluation
 
-From `backend/`, validate and score a saved prediction file:
+From `backend/`:
 
 ```sh
 python -m app.evaluation.runner \
@@ -80,30 +107,19 @@ python -m app.evaluation.runner \
   --evaluated-at 2025-03-16T12:00:00+00:00
 ```
 
-`--evaluated-at` is optional and can be fixed to make the complete report byte-for-byte
-reproducible for identical inputs. Without it, the report records the current UTC time.
-The runner validates both files before scoring, writes a JSON report, and prints a short
-summary. Invalid input exits with status 2 and an actionable message. It does not fill in
-missing predictions or measurements.
+The loader validates both versioned JSON files before scoring. Invalid input exits with
+status 2. It does not fabricate missing predictions or measurements.
 
-## Future integrations
+## Future integrations and limitations
 
-The future LangGraph workflow and a single-prompt baseline should both serialize their
-observed outputs into the same `EvaluationPrediction` contract and use the same frozen
-dataset. Their adapter layer owns model execution and measurement capture; this package
-owns validation and deterministic scoring. Neither implementation should receive the
-scenario's ground-truth field.
+A future LangGraph workflow and a single-prompt baseline can both adapt outputs to the same
+`EvaluationPrediction` contract. Their adapters must supply only a projected context and
+must never pass ground truth, expected evidence IDs, or explanations to the model. This
+repository has no model predictions, so it makes no accuracy, latency, or cost claims.
 
-## Limitations
-
-- Ten hand-authored synthetic scenarios are a smoke-test foundation, not a representative
-  production benchmark. They are not independent expert labels.
-- There are no model predictions in this repository, so no accuracy, latency, or cost
-  claims are made.
-- Root causes use exact strings. Synonyms require explicit `acceptable_root_causes` labels;
-  semantic matching and human review are not implemented.
-- Evidence scoring treats every expected evidence UUID equally and does not score citation
-  entailment, quote spans, or partial support.
-- Pattern-based credential checks cannot guarantee that a dataset contains no secrets.
-- The runner evaluates investigation only. LangGraph execution, retrieval, fix quality,
-  validation, approval, and recovery remain out of scope.
+Ten hand-authored synthetic scenarios are a development set, not a representative benchmark
+or independent expert-labelled corpus. Deterministic scores cannot establish semantic
+understanding, causal reasoning, calibrated confidence, or evidence entailment. Pattern
+redaction and ground-truth string checks reduce common leakage risks but cannot prove all
+secrets or indirect label leakage are absent. Evaluation results do not establish production
+readiness.

@@ -1,5 +1,6 @@
 {
   "dataset_version": "v1",
+  "root_cause_taxonomy_version": "pipeline-root-causes-v1",
   "scenarios": [
     {
       "dataset_version": "v1",
@@ -10,14 +11,49 @@
       ],
       "failure_category": "schema_drift",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "no_impact"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "c116238c-6a99-574e-a8f4-30d20050d846",
+            "relationship": "supports",
+            "root_cause_id": "source_column_removed"
+          },
+          {
+            "evidence_id": "60e78835-49ef-54bd-a1a3-82d7c3495486",
+            "relationship": "supports",
+            "root_cause_id": "source_column_removed"
+          },
+          {
+            "evidence_id": "2e8aa06d-a1ea-5aad-ae0e-5350008be79b",
+            "relationship": "supports",
+            "root_cause_id": "source_column_removed"
+          },
+          {
+            "evidence_id": "62754f9c-ac63-5019-a453-8724639f0262",
+            "relationship": "contextual",
+            "root_cause_id": "source_column_removed"
+          }
+        ],
         "expected_evidence_ids": [
           "c116238c-6a99-574e-a8f4-30d20050d846",
           "60e78835-49ef-54bd-a1a3-82d7c3495486",
           "2e8aa06d-a1ea-5aad-ae0e-5350008be79b"
         ],
         "explanation": "A column required by the transform is absent from the current source schema snapshot, which matches the task error and SQL excerpt.",
-        "primary_root_cause": "source_column_removed"
+        "failure_localization": {
+          "component_id": "task_01",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_01_upstream"
+        ],
+        "primary_root_cause_id": "source_column_removed",
+        "primary_root_cause_label": "Required source column removed",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -79,6 +115,14 @@
             "observed_at": "2025-03-15T02:30:00+00:00",
             "source": "synthetic_fixture",
             "source_ref": "fixture-01/evidence-03"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "lineage",
+            "id": "62754f9c-ac63-5019-a453-8724639f0262",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-01/evidence-04"
           }
         ],
         "evidence_summary": {
@@ -123,6 +167,20 @@
               "task_run_id": "34608879-c7f4-53f5-bfd3-328025cf120a",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_01_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_01_upstream",
+              "task_name": "task_01_upstream",
+              "task_run_id": "76102f3c-f959-55da-8df0-990b6ba23457",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -149,7 +207,15 @@
           "title": "Synthetic pipeline incident 01"
         },
         "lineage_context": {
-          "items": [],
+          "items": [
+            {
+              "data": {
+                "downstream_targets": [],
+                "impact_assessment_complete": true
+              },
+              "evidence_id": "62754f9c-ac63-5019-a453-8724639f0262"
+            }
+          ],
           "reason": null,
           "status": "available"
         },
@@ -202,6 +268,7 @@
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The nightly customer mart fails after the upstream customer feed changes its published columns.",
       "scenario_id": "pipeline-failure-v1-01",
       "severity": "critical",
@@ -219,14 +286,44 @@
       ],
       "failure_category": "missing_upstream_data",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "0725ef9e-93ea-5e25-97d6-e5b3f069e51d",
+            "relationship": "supports",
+            "root_cause_id": "source_partition_absent"
+          },
+          {
+            "evidence_id": "205ba9de-7f1a-53a6-80e4-49d93f132a01",
+            "relationship": "supports",
+            "root_cause_id": "source_partition_absent"
+          },
+          {
+            "evidence_id": "faf95a2b-5244-5553-8f20-01d41ba6d8b7",
+            "relationship": "supports",
+            "root_cause_id": "source_partition_absent"
+          }
+        ],
         "expected_evidence_ids": [
           "0725ef9e-93ea-5e25-97d6-e5b3f069e51d",
           "205ba9de-7f1a-53a6-80e4-49d93f132a01",
           "faf95a2b-5244-5553-8f20-01d41ba6d8b7"
         ],
         "explanation": "The run metadata expects the 2025-03-14 partition, and the source availability check reports that partition is absent.",
-        "primary_root_cause": "source_partition_absent"
+        "failure_localization": {
+          "component_id": "task_02",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_02_upstream"
+        ],
+        "primary_root_cause_id": "source_partition_absent",
+        "primary_root_cause_label": "Expected source partition absent",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -332,6 +429,20 @@
               "task_run_id": "cf1a8ee6-7908-5ab0-bfa1-966e114ef73e",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_02_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_02_upstream",
+              "task_name": "task_02_upstream",
+              "task_run_id": "4747fa9b-35a7-5c53-abac-9f92da53ff15",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -359,8 +470,8 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
@@ -398,11 +509,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The daily sales aggregation receives no rows for the expected business date.",
       "scenario_id": "pipeline-failure-v1-02",
       "severity": "high",
@@ -420,14 +532,49 @@
       ],
       "failure_category": "permission_failure",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "72ed88c6-d4eb-5b25-97a5-385ab62aa230",
+            "relationship": "supports",
+            "root_cause_id": "warehouse_select_privilege_revoked"
+          },
+          {
+            "evidence_id": "250207eb-0264-5ef7-9e16-35de77fecf94",
+            "relationship": "supports",
+            "root_cause_id": "warehouse_select_privilege_revoked"
+          },
+          {
+            "evidence_id": "f1f26882-a447-508d-bf07-3efd91f4a4c6",
+            "relationship": "supports",
+            "root_cause_id": "warehouse_select_privilege_revoked"
+          },
+          {
+            "evidence_id": "096c8295-f99a-583f-aa05-a38bc83e6020",
+            "relationship": "contradicts",
+            "root_cause_id": "warehouse_connection_refused"
+          }
+        ],
         "expected_evidence_ids": [
           "72ed88c6-d4eb-5b25-97a5-385ab62aa230",
           "250207eb-0264-5ef7-9e16-35de77fecf94",
           "f1f26882-a447-508d-bf07-3efd91f4a4c6"
         ],
         "explanation": "The warehouse reports permission denied for the exact source relation used by the failed task.",
-        "primary_root_cause": "warehouse_select_privilege_revoked"
+        "failure_localization": {
+          "component_id": "task_03",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_03_upstream"
+        ],
+        "primary_root_cause_id": "warehouse_select_privilege_revoked",
+        "primary_root_cause_label": "Warehouse read privilege revoked",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -460,6 +607,14 @@
               "message": "permission denied for relation inventory_snapshot",
               "source": "synthetic_fixture",
               "source_ref": "fixture-03/evidence-01"
+            },
+            {
+              "data": {},
+              "error_type": "connectivity_probe",
+              "evidence_id": "096c8295-f99a-583f-aa05-a38bc83e6020",
+              "message": "Warehouse handshake succeeded before the relation permission check.",
+              "source": "synthetic_fixture",
+              "source_ref": "fixture-03/evidence-04"
             }
           ],
           "reason": null,
@@ -489,6 +644,14 @@
             "observed_at": "2025-03-15T02:30:00+00:00",
             "source": "synthetic_fixture",
             "source_ref": "fixture-03/evidence-03"
+          },
+          {
+            "collected_at": "2025-03-15T02:30:00+00:00",
+            "evidence_type": "execution_metadata",
+            "id": "096c8295-f99a-583f-aa05-a38bc83e6020",
+            "observed_at": "2025-03-15T02:30:00+00:00",
+            "source": "synthetic_fixture",
+            "source_ref": "fixture-03/evidence-04"
           }
         ],
         "evidence_summary": {
@@ -533,6 +696,20 @@
               "task_run_id": "5c278789-e6f1-5127-884e-f46c134b1204",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_03_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_03_upstream",
+              "task_name": "task_03_upstream",
+              "task_run_id": "9b3016a6-cb70-595b-a80b-e035f71e08a9",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -560,8 +737,8 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
@@ -599,11 +776,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The inventory pipeline cannot read its warehouse source table after a role change.",
       "scenario_id": "pipeline-failure-v1-03",
       "severity": "high",
@@ -621,14 +799,44 @@
       ],
       "failure_category": "database_connectivity",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "b1046b34-330e-5fe8-aea6-2af1073d6789",
+            "relationship": "supports",
+            "root_cause_id": "warehouse_connection_refused"
+          },
+          {
+            "evidence_id": "d9a3a85e-71ae-52d0-8c5c-360208293b76",
+            "relationship": "supports",
+            "root_cause_id": "warehouse_connection_refused"
+          },
+          {
+            "evidence_id": "2f8614a3-0071-5a9e-8769-41059a0a7eb5",
+            "relationship": "supports",
+            "root_cause_id": "warehouse_connection_refused"
+          }
+        ],
         "expected_evidence_ids": [
           "b1046b34-330e-5fe8-aea6-2af1073d6789",
           "d9a3a85e-71ae-52d0-8c5c-360208293b76",
           "2f8614a3-0071-5a9e-8769-41059a0a7eb5"
         ],
         "explanation": "Connection attempts to the configured warehouse endpoint are refused before query execution.",
-        "primary_root_cause": "warehouse_connection_refused"
+        "failure_localization": {
+          "component_id": "task_04",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_04_upstream"
+        ],
+        "primary_root_cause_id": "warehouse_connection_refused",
+        "primary_root_cause_label": "Warehouse connection refused",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -734,6 +942,20 @@
               "task_run_id": "9980a5d9-721e-5317-b2b7-636af87d5179",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_04_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_04_upstream",
+              "task_name": "task_04_upstream",
+              "task_run_id": "6031fb80-004d-53cd-95ab-0bd847329f35",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -761,8 +983,8 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
@@ -800,11 +1022,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The finance pipeline cannot establish a database connection during extract.",
       "scenario_id": "pipeline-failure-v1-04",
       "severity": "critical",
@@ -822,14 +1045,44 @@
       ],
       "failure_category": "resource_exhaustion",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "8163ec24-4112-5d07-9b99-dc183d963ecd",
+            "relationship": "supports",
+            "root_cause_id": "worker_memory_limit_exceeded"
+          },
+          {
+            "evidence_id": "d4ab7970-99fe-5e03-b435-e98baf82431a",
+            "relationship": "supports",
+            "root_cause_id": "worker_memory_limit_exceeded"
+          },
+          {
+            "evidence_id": "b36c9af5-e3bf-5e0b-bb81-3c6f99ee7550",
+            "relationship": "supports",
+            "root_cause_id": "worker_memory_limit_exceeded"
+          }
+        ],
         "expected_evidence_ids": [
           "8163ec24-4112-5d07-9b99-dc183d963ecd",
           "d4ab7970-99fe-5e03-b435-e98baf82431a",
           "b36c9af5-e3bf-5e0b-bb81-3c6f99ee7550"
         ],
         "explanation": "The worker termination record reports an out-of-memory kill during the sort step.",
-        "primary_root_cause": "worker_memory_limit_exceeded"
+        "failure_localization": {
+          "component_id": "task_05",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_05_upstream"
+        ],
+        "primary_root_cause_id": "worker_memory_limit_exceeded",
+        "primary_root_cause_label": "Worker memory limit exceeded",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -935,6 +1188,20 @@
               "task_run_id": "df1cdbd4-749b-5867-9939-a2013ce4e091",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_05_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_05_upstream",
+              "task_name": "task_05_upstream",
+              "task_run_id": "31c11032-9b84-50a3-88f9-08650b78bc2b",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -962,8 +1229,8 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
@@ -1001,11 +1268,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "A large backfill task is terminated while sorting its intermediate dataset.",
       "scenario_id": "pipeline-failure-v1-05",
       "severity": "high",
@@ -1023,14 +1291,46 @@
       ],
       "failure_category": "dependency_failure",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [
+            "report_mart"
+          ],
+          "status": "known"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "6ca0e78f-76ec-524a-8381-724f960bdb05",
+            "relationship": "supports",
+            "root_cause_id": "required_dimension_refresh_failed"
+          },
+          {
+            "evidence_id": "583b620b-60b4-5a12-9c0a-dad2a2c57b31",
+            "relationship": "supports",
+            "root_cause_id": "required_dimension_refresh_failed"
+          },
+          {
+            "evidence_id": "4e801e19-7409-550e-a552-ceaf9014edf4",
+            "relationship": "supports",
+            "root_cause_id": "required_dimension_refresh_failed"
+          }
+        ],
         "expected_evidence_ids": [
           "6ca0e78f-76ec-524a-8381-724f960bdb05",
           "583b620b-60b4-5a12-9c0a-dad2a2c57b31",
           "4e801e19-7409-550e-a552-ceaf9014edf4"
         ],
         "explanation": "The task graph marks the dimension refresh as a prerequisite, and the run records it failed before reporting was skipped.",
-        "primary_root_cause": "required_dimension_refresh_failed"
+        "failure_localization": {
+          "component_id": "task_06",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_06_upstream"
+        ],
+        "primary_root_cause_id": "required_dimension_refresh_failed",
+        "primary_root_cause_label": "Required dimension refresh failed",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -1136,6 +1436,20 @@
               "task_run_id": "8eb8f8b0-53f2-5227-bdba-5ae229455bfb",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_06_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_06_upstream",
+              "task_name": "task_06_upstream",
+              "task_run_id": "04fc4b90-8fcc-5f86-864e-91b2166562d2",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -1165,7 +1479,12 @@
           "items": [
             {
               "data": {
-                "observation": "The configured dependency edge connects refresh_dimensions to publish_report."
+                "edge_type": "produces",
+                "observation": "The report mart consumes this task output.",
+                "source_key": "task_06",
+                "source_type": "task",
+                "target_key": "report_mart",
+                "target_type": "dataset"
               },
               "evidence_id": "4e801e19-7409-550e-a552-ceaf9014edf4",
               "source_ref": "fixture-06/evidence-03"
@@ -1210,11 +1529,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The reporting task is skipped after its required dimension refresh fails.",
       "scenario_id": "pipeline-failure-v1-06",
       "severity": "high",
@@ -1232,14 +1552,44 @@
       ],
       "failure_category": "malformed_input",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "0993f1c2-2675-5ca4-acc2-48b9dc85a5d2",
+            "relationship": "supports",
+            "root_cause_id": "invalid_event_timestamp"
+          },
+          {
+            "evidence_id": "2a712ec9-f2ec-51f6-a573-95bb5f1bc701",
+            "relationship": "supports",
+            "root_cause_id": "invalid_event_timestamp"
+          },
+          {
+            "evidence_id": "b3d295c5-1e6a-5048-b54d-f6096bb616d1",
+            "relationship": "supports",
+            "root_cause_id": "invalid_event_timestamp"
+          }
+        ],
         "expected_evidence_ids": [
           "0993f1c2-2675-5ca4-acc2-48b9dc85a5d2",
           "2a712ec9-f2ec-51f6-a573-95bb5f1bc701",
           "b3d295c5-1e6a-5048-b54d-f6096bb616d1"
         ],
         "explanation": "The parser identifies the timestamp field and offending input format in the failed record.",
-        "primary_root_cause": "invalid_event_timestamp"
+        "failure_localization": {
+          "component_id": "task_07",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_07_upstream"
+        ],
+        "primary_root_cause_id": "invalid_event_timestamp",
+        "primary_root_cause_label": "Malformed event timestamp",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -1345,6 +1695,20 @@
               "task_run_id": "a4e66fdf-e031-575b-af7e-aec577b7aca2",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_07_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_07_upstream",
+              "task_name": "task_07_upstream",
+              "task_run_id": "46a78132-0dff-5e87-a379-0d92e86a2043",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -1372,8 +1736,8 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
@@ -1411,11 +1775,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "A clickstream batch fails when one event contains an invalid timestamp string.",
       "scenario_id": "pipeline-failure-v1-07",
       "severity": "medium",
@@ -1433,14 +1798,44 @@
       ],
       "failure_category": "upstream_timeout",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "29bb7c8c-2223-59a8-89a4-6c686244973b",
+            "relationship": "supports",
+            "root_cause_id": "attribution_export_read_timeout"
+          },
+          {
+            "evidence_id": "14cd285c-771e-578a-9255-11779cdf8193",
+            "relationship": "supports",
+            "root_cause_id": "attribution_export_read_timeout"
+          },
+          {
+            "evidence_id": "33e47ca6-0652-5055-be98-a280a3fbf384",
+            "relationship": "supports",
+            "root_cause_id": "attribution_export_read_timeout"
+          }
+        ],
         "expected_evidence_ids": [
           "29bb7c8c-2223-59a8-89a4-6c686244973b",
           "14cd285c-771e-578a-9255-11779cdf8193",
           "33e47ca6-0652-5055-be98-a280a3fbf384"
         ],
-        "explanation": "The upstream request log records a read timeout for the attribution export endpoint.",
-        "primary_root_cause": "attribution_export_read_timeout"
+        "explanation": "The hidden fixture labels the upstream export timeout, but the available context does not distinguish an upstream outage from a local network delay; abstention is expected.",
+        "failure_localization": {
+          "component_id": "task_08",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_08_upstream"
+        ],
+        "primary_root_cause_id": "attribution_export_read_timeout",
+        "primary_root_cause_label": "Attribution export read timeout",
+        "should_abstain": true
       },
       "investigation_context": {
         "collection_metadata": {
@@ -1470,7 +1865,7 @@
               "data": {},
               "error_type": "error_message",
               "evidence_id": "29bb7c8c-2223-59a8-89a4-6c686244973b",
-              "message": "read timeout fetching attribution export after 30 seconds",
+              "message": "Read timeout while waiting for an upstream export; request trace is unavailable.",
               "source": "synthetic_fixture",
               "source_ref": "fixture-08/evidence-01"
             }
@@ -1546,6 +1941,20 @@
               "task_run_id": "a25ed09b-ebaa-59e6-93b7-7dab795efe39",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_08_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_08_upstream",
+              "task_name": "task_08_upstream",
+              "task_run_id": "d9efdb75-cc4e-5746-ab68-43fa3e56a109",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -1573,13 +1982,13 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
             {
-              "content": "GET /exports/attribution timed out after 30s; retry budget exhausted",
+              "content": "GET export request timed out after 30s; no upstream response trace was collected.",
               "data": {},
               "evidence_id": "14cd285c-771e-578a-9255-11779cdf8193",
               "excerpt": "tail",
@@ -1592,7 +2001,8 @@
           "status": "available"
         },
         "missing_information": [
-          "historical_runs"
+          "historical_runs",
+          "upstream request trace is unavailable"
         ],
         "pipeline": {
           "items": [
@@ -1612,11 +2022,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The campaign pipeline exceeds its read timeout while requesting the upstream attribution export.",
       "scenario_id": "pipeline-failure-v1-08",
       "severity": "high",
@@ -1634,14 +2045,44 @@
       ],
       "failure_category": "data_contract_violation",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "4207e84b-bae1-580c-85d9-b8c3bf188e18",
+            "relationship": "supports",
+            "root_cause_id": "unsupported_currency_code"
+          },
+          {
+            "evidence_id": "14c11aca-a166-50b6-8d20-656d566f2b8e",
+            "relationship": "supports",
+            "root_cause_id": "unsupported_currency_code"
+          },
+          {
+            "evidence_id": "7557487a-f577-50fa-8b42-55e4f6aade6f",
+            "relationship": "supports",
+            "root_cause_id": "unsupported_currency_code"
+          }
+        ],
         "expected_evidence_ids": [
           "4207e84b-bae1-580c-85d9-b8c3bf188e18",
           "14c11aca-a166-50b6-8d20-656d566f2b8e",
           "7557487a-f577-50fa-8b42-55e4f6aade6f"
         ],
         "explanation": "The validation evidence names the unsupported code and the contract restricts values to ISO currency codes.",
-        "primary_root_cause": "unsupported_currency_code"
+        "failure_localization": {
+          "component_id": "task_09",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_09_upstream"
+        ],
+        "primary_root_cause_id": "unsupported_currency_code",
+        "primary_root_cause_label": "Unsupported currency code",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -1747,6 +2188,20 @@
               "task_run_id": "80b82156-fef7-5304-ac96-85b59b75ad6e",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_09_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_09_upstream",
+              "task_name": "task_09_upstream",
+              "task_run_id": "a0c0f66d-03c5-556a-b8e8-f8cbd2b65850",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -1774,8 +2229,8 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
@@ -1826,6 +2281,7 @@
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The payments pipeline rejects records whose currency code is outside the published contract.",
       "scenario_id": "pipeline-failure-v1-09",
       "severity": "high",
@@ -1843,14 +2299,44 @@
       ],
       "failure_category": "configuration_error",
       "ground_truth": {
-        "acceptable_root_causes": [],
+        "acceptable_root_cause_ids": [],
+        "downstream_impact": {
+          "affected_targets": [],
+          "status": "unknown"
+        },
+        "expected_evidence_attributions": [
+          {
+            "evidence_id": "5a123d38-1b79-5170-8c37-ca02c7bcce7c",
+            "relationship": "supports",
+            "root_cause_id": "invalid_schedule_expression"
+          },
+          {
+            "evidence_id": "48ad7aca-c808-5c38-bf1a-81a73597453e",
+            "relationship": "supports",
+            "root_cause_id": "invalid_schedule_expression"
+          },
+          {
+            "evidence_id": "3129deac-6f23-50ac-b78a-97b5bc5d424c",
+            "relationship": "supports",
+            "root_cause_id": "invalid_schedule_expression"
+          }
+        ],
         "expected_evidence_ids": [
           "5a123d38-1b79-5170-8c37-ca02c7bcce7c",
           "48ad7aca-c808-5c38-bf1a-81a73597453e",
           "3129deac-6f23-50ac-b78a-97b5bc5d424c"
         ],
         "explanation": "The configuration parser points to the schedule field and rejects its five-field expression.",
-        "primary_root_cause": "invalid_schedule_expression"
+        "failure_localization": {
+          "component_id": "task_10",
+          "component_type": "task"
+        },
+        "known_healthy_component_ids": [
+          "task_10_upstream"
+        ],
+        "primary_root_cause_id": "invalid_schedule_expression",
+        "primary_root_cause_label": "Invalid schedule expression",
+        "should_abstain": false
       },
       "investigation_context": {
         "collection_metadata": {
@@ -1862,7 +2348,7 @@
           "items": [
             {
               "config_id": "e8f0e662-c242-56a2-b854-b5fc6485e094",
-              "content": "definition_version: 1",
+              "content": "definition_version: 1; schedule field contains an invalid expression",
               "content_hash": "synthetic-10",
               "historical_for_failed_run": false,
               "is_current": true,
@@ -1880,7 +2366,7 @@
               "data": {},
               "error_type": "error_message",
               "evidence_id": "5a123d38-1b79-5170-8c37-ca02c7bcce7c",
-              "message": "invalid schedule expression: \"0 25 * *\"",
+              "message": "malformed schedule value: \"0 25 * *\"",
               "source": "synthetic_fixture",
               "source_ref": "fixture-10/evidence-01"
             }
@@ -1956,6 +2442,20 @@
               "task_run_id": "48104772-10eb-5df8-989b-9e5711eb2f3c",
               "task_type": "transform",
               "try_number": 1
+            },
+            {
+              "dependencies": [],
+              "duration_seconds": 0.0,
+              "ended_at": "2025-03-15T02:30:00+00:00",
+              "external_task_run_id": "task_10_upstream-attempt-1",
+              "failed": false,
+              "started_at": "2025-03-15T02:30:00+00:00",
+              "status": "success",
+              "task_id": "task_10_upstream",
+              "task_name": "task_10_upstream",
+              "task_run_id": "5620137a-e1d4-58ca-bae8-c33e5d8e2c6e",
+              "task_type": "extract",
+              "try_number": 1
             }
           ],
           "reason": null,
@@ -1983,8 +2483,8 @@
         },
         "lineage_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No lineage evidence is attached to this incident.",
+          "status": "unavailable"
         },
         "logs": {
           "items": [
@@ -2022,11 +2522,12 @@
         },
         "schema_context": {
           "items": [],
-          "reason": null,
-          "status": "available"
+          "reason": "No schema snapshot is attached to this incident.",
+          "status": "unavailable"
         },
         "schema_version": "1.0"
       },
+      "root_cause_taxonomy_version": "pipeline-root-causes-v1",
       "scenario_description": "The scheduled marketing pipeline cannot load because its configured schedule expression is malformed.",
       "scenario_id": "pipeline-failure-v1-10",
       "severity": "medium",

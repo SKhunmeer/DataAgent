@@ -3,7 +3,6 @@
 import hashlib
 import json
 import logging
-import re
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -27,12 +26,12 @@ from app.schemas.incidents import (
     MAX_DESCRIPTION_LENGTH,
     MAX_ERROR_SUMMARY_LENGTH,
     MAX_EVIDENCE_CONTENT_LENGTH,
-    MAX_EVIDENCE_DATA_LENGTH,
     MAX_TITLE_LENGTH,
     EvidenceCreateRequest,
     IncidentCreateRequest,
     IncidentUpdateRequest,
 )
+from app.security.redaction import bounded_json, redact_text
 from app.services.tenant import get_organization_resource, scoped_select
 
 logger = logging.getLogger("datasentinel.incidents")
@@ -61,21 +60,6 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
 WRITE_ROLES = frozenset({"owner", "admin"})
 SYSTEM_ACTOR = "system:pipeline_failure_detector"
 
-_SECRET_KEY_PATTERN = re.compile(
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|"
-    r"access[_-]?key|client[_-]?secret|connection[_-]?string)"
-)
-_SECRET_PATTERN = re.compile(
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|"
-    r"access[_-]?key|client[_-]?secret|connection[_-]?string)"
-    r"\s*[:=]\s*[\"']?[^\s\"',;]+"
-)
-_BEARER_PATTERN = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+")
-_PRIVATE_KEY_PATTERN = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL
-)
-_URL_CREDENTIAL_PATTERN = re.compile(r"(?i)(://[^:/\s]+:)[^@/\s]+(@)")
-_AWS_ACCESS_KEY_PATTERN = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _MAX_SNAPSHOT_LENGTH = 500
 _MAX_HISTORICAL_RUNS = 10
 
@@ -93,47 +77,6 @@ def validate_transition(current: str, target: str) -> None:
             code="invalid_status_transition",
             details={"from": current, "to": target},
         )
-
-
-def _redact_text(value: str, max_length: int = _MAX_SNAPSHOT_LENGTH) -> str:
-    redacted = _PRIVATE_KEY_PATTERN.sub("[REDACTED_PRIVATE_KEY]", value)
-    redacted = _BEARER_PATTERN.sub(r"\1 [REDACTED]", redacted)
-    redacted = _URL_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]\2", redacted)
-    redacted = _AWS_ACCESS_KEY_PATTERN.sub("[REDACTED_AWS_KEY]", redacted)
-    redacted = _SECRET_PATTERN.sub("[REDACTED]", redacted)
-    if len(redacted) > max_length:
-        return redacted[:max_length] + "…[truncated]"
-    return redacted
-
-
-def _redact_json(value: Any, depth: int = 0) -> Any:
-    if depth > 4:
-        return "[truncated]"
-    if isinstance(value, dict):
-        result: dict[str, Any] = {}
-        for key, item in list(value.items())[:50]:
-            if _SECRET_KEY_PATTERN.search(str(key)):
-                result[str(key)] = "[REDACTED]"
-            else:
-                result[str(key)] = _redact_json(item, depth + 1)
-        if len(value) > 50:
-            result["_truncated_keys"] = len(value) - 50
-        return result
-    if isinstance(value, list):
-        return [_redact_json(item, depth + 1) for item in value[:50]]
-    if isinstance(value, str):
-        return _redact_text(value)
-    if isinstance(value, (int, float, bool)) or value is None:
-        return value
-    return str(value)
-
-
-def _bounded_json(data: dict[str, Any]) -> dict[str, Any]:
-    safe = _redact_json(data)
-    encoded = json.dumps(safe, default=str)
-    if len(encoded) > MAX_EVIDENCE_DATA_LENGTH:
-        safe = {"_truncated": True, "preview": encoded[: MAX_EVIDENCE_DATA_LENGTH // 2]}
-    return safe
 
 
 def _utcnow() -> datetime:
@@ -161,16 +104,14 @@ async def record_audit(
         entity_type=entity_type,
         entity_id=entity_id,
         incident_id=incident_id,
-        payload=_bounded_json(payload or {}),
+        payload=bounded_json(payload or {}),
     )
     session.add(entry)
     await session.flush()
     return entry
 
 
-async def get_incident(
-    session: AsyncSession, organization_id: UUID, incident_id: UUID
-) -> Incident:
+async def get_incident(session: AsyncSession, organization_id: UUID, incident_id: UUID) -> Incident:
     return await get_organization_resource(session, Incident, incident_id, organization_id)
 
 
@@ -312,26 +253,26 @@ async def create_incident(
         pipeline_id=pipeline.id,
         pipeline_run_id=run.id if run is not None else None,
         failed_task_run_id=task_run.id if task_run is not None else None,
-        title=_redact_text(payload.title.strip(), MAX_TITLE_LENGTH),
+        title=redact_text(payload.title.strip(), MAX_TITLE_LENGTH),
         description=(
-            _redact_text(payload.description, MAX_DESCRIPTION_LENGTH)
+            redact_text(payload.description, MAX_DESCRIPTION_LENGTH)
             if payload.description is not None
             else None
         ),
         severity=payload.severity,
         status="new",
-        source=_redact_text(source or payload.source, 100),
+        source=redact_text(source or payload.source, 100),
         external_ref=(
-            _redact_text(payload.external_ref, 200) if payload.external_ref is not None else None
+            redact_text(payload.external_ref, 200) if payload.external_ref is not None else None
         ),
         error_summary=(
-            _redact_text(payload.error_summary, MAX_ERROR_SUMMARY_LENGTH)
+            redact_text(payload.error_summary, MAX_ERROR_SUMMARY_LENGTH)
             if payload.error_summary is not None
             else None
         ),
         failure_classification=payload.failure_classification,
         opened_at=_utcnow(),
-        metadata_=_bounded_json(payload.metadata),
+        metadata_=bounded_json(payload.metadata),
     )
     try:
         async with session.begin_nested():
@@ -422,18 +363,17 @@ async def update_incident(
             status_code=422,
         )
     previous = {
-        field: getattr(incident, "metadata_" if field == "metadata" else field)
-        for field in updates
+        field: getattr(incident, "metadata_" if field == "metadata" else field) for field in updates
     }
     for field, value in updates.items():
         if field == "metadata":
-            incident.metadata_ = _bounded_json(value or {})
+            incident.metadata_ = bounded_json(value or {})
         elif field == "title":
-            incident.title = _redact_text(value.strip(), MAX_TITLE_LENGTH)
+            incident.title = redact_text(value.strip(), MAX_TITLE_LENGTH)
         elif field == "external_ref" and value is not None:
-            incident.external_ref = _redact_text(value, 200)
+            incident.external_ref = redact_text(value, 200)
         elif field in {"description", "error_summary"} and value is not None:
-            setattr(incident, field, _redact_text(value, MAX_DESCRIPTION_LENGTH))
+            setattr(incident, field, redact_text(value, MAX_DESCRIPTION_LENGTH))
         else:
             setattr(incident, field, value)
     await record_audit(
@@ -444,7 +384,7 @@ async def update_incident(
         entity_id=incident.id,
         incident_id=incident.id,
         actor_id=actor_id,
-        payload={"changed_fields": sorted(updates), "previous": _bounded_json(previous)},
+        payload={"changed_fields": sorted(updates), "previous": bounded_json(previous)},
     )
     await session.commit()
     await session.refresh(incident)
@@ -572,19 +512,19 @@ async def attach_evidence(
 ) -> tuple[EvidenceItem, bool]:
     """Attach redacted, size-bounded evidence idempotently."""
     await get_incident(session, organization_id, incident_id)
-    data = _bounded_json(payload.data)
+    data = bounded_json(payload.data)
     content = (
-        _redact_text(payload.content, MAX_EVIDENCE_CONTENT_LENGTH)
+        redact_text(payload.content, MAX_EVIDENCE_CONTENT_LENGTH)
         if payload.content is not None
         else None
     )
-    source = _redact_text(payload.source, 120)
-    title = _redact_text(payload.title, 300)
+    source = redact_text(payload.source, 120)
+    title = redact_text(payload.title, 300)
     evidence_key = (
-        _redact_text(payload.evidence_key, 200) if payload.evidence_key is not None else None
+        redact_text(payload.evidence_key, 200) if payload.evidence_key is not None else None
     )
-    source_ref = _redact_text(payload.source_ref, 300) if payload.source_ref else None
-    content_ref = _redact_text(payload.content_ref, 500) if payload.content_ref else None
+    source_ref = redact_text(payload.source_ref, 300) if payload.source_ref else None
+    content_ref = redact_text(payload.content_ref, 500) if payload.content_ref else None
     fingerprint = _evidence_fingerprint(
         evidence_type=payload.evidence_type,
         source=source,
@@ -912,12 +852,8 @@ async def process_pipeline_failure_event(
         for task_run in targets:
             error_summary = task_run.error_summary if task_run is not None else None
             classification = _classify_failure(error_summary or run.status)
-            task_ref = (
-                f"task '{task_run.external_task_run_id}'" if task_run is not None else "run"
-            )
-            title = f"{pipeline.name} failed: {task_ref} ({run.external_run_id})"[
-                :MAX_TITLE_LENGTH
-            ]
+            task_ref = f"task '{task_run.external_task_run_id}'" if task_run is not None else "run"
+            title = f"{pipeline.name} failed: {task_ref} ({run.external_run_id})"[:MAX_TITLE_LENGTH]
             description = (
                 f"Pipeline '{pipeline.name}' (external DAG '{pipeline.external_dag_id}') "
                 f"run '{run.external_run_id}' entered status '{run.status}'. "
@@ -949,9 +885,7 @@ async def process_pipeline_failure_event(
                 commit=False,
             )
             incident_ids.append(incident.id)
-            await _attach_failure_evidence(
-                session, incident, run, pipeline, task_run, recent_runs
-            )
+            await _attach_failure_evidence(session, incident, run, pipeline, task_run, recent_runs)
         await session.commit()
         metrics.incr("datasentinel_incident_failure_events_total", outcome="success")
         logger.info(

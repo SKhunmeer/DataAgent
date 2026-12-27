@@ -35,14 +35,15 @@ def _prediction_file(dataset, *, abstain_first: bool = False) -> PredictionFile:
             EvaluationPrediction(
                 scenario_id=scenario.scenario_id,
                 predicted_root_cause=(
-                    None if abstained else scenario.ground_truth.primary_root_cause
+                    None if abstained else scenario.ground_truth.primary_root_cause_id
                 ),
                 ranked_root_causes=(
                     []
                     if abstained
                     else [
                         RankedRootCause(
-                            root_cause=scenario.ground_truth.primary_root_cause,
+                            root_cause_id=scenario.ground_truth.primary_root_cause_id,
+                            root_cause_label=scenario.ground_truth.primary_root_cause_label,
                             rank=1,
                         )
                     ]
@@ -95,7 +96,7 @@ def test_dataset_rejects_expected_evidence_missing_from_context() -> None:
     [
         (
             lambda raw: raw["scenarios"][0]["investigation_context"]["incident"].update(
-                {"title": raw["scenarios"][0]["ground_truth"]["primary_root_cause"]}
+                {"title": raw["scenarios"][0]["ground_truth"]["primary_root_cause_label"]}
             ),
             "leaks ground_truth",
         ),
@@ -195,9 +196,14 @@ def test_p95_is_reported_when_twenty_latency_samples_are_available() -> None:
         predictions=[
             EvaluationPrediction(
                 scenario_id=scenario.scenario_id,
-                predicted_root_cause=scenario.ground_truth.primary_root_cause,
+                predicted_root_cause_id=scenario.ground_truth.primary_root_cause_id,
+                predicted_root_cause_label=scenario.ground_truth.primary_root_cause_label,
                 ranked_root_causes=[
-                    RankedRootCause(root_cause=scenario.ground_truth.primary_root_cause, rank=1)
+                    RankedRootCause(
+                        root_cause_id=scenario.ground_truth.primary_root_cause_id,
+                        root_cause_label=scenario.ground_truth.primary_root_cause_label,
+                        rank=1,
+                    )
                 ],
                 model_name="test-model",
                 prompt_version="p1",

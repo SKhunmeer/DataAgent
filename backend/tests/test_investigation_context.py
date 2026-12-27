@@ -1,6 +1,6 @@
 from httpx import AsyncClient
 
-from app.services.incidents import _redact_text
+from app.security.redaction import redact_text
 from tests.incident_helpers import INCIDENTS_PATH, create_pipeline, register
 
 
@@ -11,7 +11,7 @@ def test_redactor_covers_common_credential_formats() -> None:
         "AWS_ACCESS_KEY_ID=AKIAABCDEFGHIJKLMNOP "
         "-----BEGIN PRIVATE KEY-----\nprivate-material\n-----END PRIVATE KEY-----"
     )
-    redacted = _redact_text(source, 4_000)
+    redacted = redact_text(source, 4_000)
     secrets = (
         "key-value",
         "bearer-value",
