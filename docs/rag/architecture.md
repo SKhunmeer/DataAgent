@@ -1,0 +1,120 @@
+# DataSentinel RAG architecture
+
+DataSentinel RAG is an optional historical-knowledge subsystem under
+`backend/app/rag/`. It supplements current incident evidence with separately
+labelled runbooks, architecture notes, historical incident material, schemas,
+contracts, transformation documentation, lineage documentation and
+troubleshooting guides. Retrieved material is untrusted historical context. It
+is never represented as direct proof about the current run.
+
+## Components
+
+- `ingestion/` validates bounded source documents, redacts common credentials,
+  normalizes text, parses Markdown/HTML/SQL/JSON-like schema documents, and
+  computes content and metadata hashes. Ingestion is idempotent for identical
+  content, metadata and embedding configuration. Changed input is versioned;
+  stale chunks are removed from search in the same database transaction. A
+  failed re-index marks the source failed and removes old searchable chunks so
+  stale versions cannot silently remain active.
+- `ingestion/chunking/` keeps heading/section-aware parent chunks and smaller
+  child chunks. Recursive overlap splitting is used within sections, while SQL,
+  code and schema sections retain their type. An optional semantic chunker is
+  injectable and is not required for offline use.
+- `embeddings/` defines batch/query contracts and validates count, dimension,
+  finiteness and vector values. The OpenAI-compatible adapter uses existing
+  `OPENAI_API_KEY`, `OPENAI_BASE_URL` and RAG model settings. It has bounded
+  retries and timeouts. The deterministic hash embedder is explicitly for
+  tests and the offline fixture evaluator; it is not a production fallback.
+- `indexing/` stores tenant-owned document/chunk versions in PostgreSQL and
+  applies organization and access-role filters in repository queries.
+- `retrieval/` provides bounded exact cosine dense ranking, PostgreSQL full-text
+  sparse ranking, weighted reciprocal-rank fusion, conservative query
+  normalization/identifier-preserving variants, an optional HTTP reranker,
+  duplicate suppression, MMR and parent-context expansion.
+- `service.py` joins retrieval to the existing investigation API. RAG is off by
+  default. When enabled, failures fall back to the existing live-evidence-only
+  investigation path. Retrieved citations and claims remain separate from live
+  incident evidence in the investigation result.
+
+## Storage and indexing decision
+
+The configured PostgreSQL instance was checked before implementation and did
+not have the `vector` extension installed. The migration therefore stores
+validated vectors as JSONB and the dense repository performs exact cosine
+ranking over a tenant-scoped candidate set capped by `RAG_DENSE_CANDIDATE_LIMIT`.
+This is a bounded compatibility path, not an approximate-nearest-neighbor
+index, and it is not suitable for large tenant corpora. Enabling pgvector and
+adding an indexed vector column/operator-class migration is a required
+operational follow-up before scaling dense retrieval. PostgreSQL full-text
+search uses a generated `tsvector` column with a GIN index; lexical search is
+available without embedding credentials.
+
+## Retrieval and context policy
+
+Sparse retrieval is important for SQLSTATEs, table/column names, pipeline names
+and exact identifiers. Dense and sparse rankings are combined with reciprocal
+rank fusion when an embedder is configured. Reranking is optional and requires
+an explicitly configured compatible endpoint. MMR is available to evaluation
+and service callers to reduce near-duplicates while retaining source
+provenance. Parent context is fetched in a batch. Context budgeting uses a
+conservative character-to-token estimate; it is not tokenizer-exact.
+
+Every result has an opaque `rk_` evidence handle and document reference,
+version, chunk reference, source type, section/location, retrieval method,
+ranking information and retrieval timestamp. The database identifiers remain
+in backend provenance and the model sees only the projected safe fields and
+opaque handles. Historical knowledge is marked as historical and cannot
+replace the live evidence path.
+
+## Tenant and content security
+
+Every retrieval SQL query constrains both document and chunk organization IDs,
+current document version and ready status. Optional role filters are enforced
+in SQL. Source content is treated as untrusted; parser redaction removes common
+credential-shaped values, and prompts label retrieved content as untrusted
+historical reference material. Retrieved SQL, shell and code are never
+executed. Pattern redaction is best-effort and cannot detect every secret
+format. Logs include bounded categories and counts, not raw content or keys.
+
+## Configuration
+
+The feature remains disabled unless `RAG_ENABLED=true`. Sparse retrieval can
+run without an embedding provider. Dense/hybrid retrieval needs the existing
+OpenAI-compatible key and model settings:
+
+```dotenv
+RAG_ENABLED=true
+OPENAI_API_KEY=<configure locally; do not commit>
+RAG_EMBEDDING_MODEL=<provider-supported embedding model>
+RAG_EMBEDDING_DIMENSIONS=1536
+```
+
+The embedding dimension must match the selected model's output and the
+configured index. Optional reranking uses `RAG_RERANKER_ENABLED`,
+`RAG_RERANKER_URL`, `RAG_RERANKER_API_KEY`, `RAG_RERANKER_MODEL`, and timeout
+settings. No credentials were added or used for this milestone. The provider
+adapter was not live-tested.
+
+## Evaluation
+
+See [evaluation methodology](evaluation.md). The dedicated package and CLI are
+under `backend/app/rag/evaluation/`. Its synthetic dataset compares dense,
+sparse, hybrid, reranked and MMR strategies with deterministic test vectors and
+a local deterministic reranker. Its output is a reproducible test of the
+implementation against the fixture labels; it is not evidence of live
+embedding quality, production retrieval quality or AI diagnosis accuracy.
+
+## Limitations and follow-up
+
+- Dense retrieval is exact bounded scanning until pgvector is installed and
+  indexed.
+- Reranker interoperability depends on a provider implementing the documented
+  compatible HTTP request/response shape; it has not been called here.
+- Semantic chunking is an optional injected strategy, not configured for
+  production.
+- Token budgeting is approximate.
+- Pattern-based redaction and prompt-injection safeguards are not complete
+  defenses.
+- The synthetic corpus is small, curated and not representative of production
+  knowledge or tenant distributions.
+- No live embeddings, reranking or LLM calls were made.

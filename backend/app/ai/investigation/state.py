@@ -5,6 +5,7 @@ from typing import Any, TypedDict
 
 class InvestigationState(TypedDict, total=False):
     model_input: dict[str, Any]
+    retrieved_knowledge: list[dict[str, Any]]
     evidence_handles: list[str]
     component_ids: list[str]
     lineage_targets: list[str]

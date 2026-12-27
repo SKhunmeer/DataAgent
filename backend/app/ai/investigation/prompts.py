@@ -51,6 +51,7 @@ def system_prompt(taxonomy: RootCauseTaxonomy = DEFAULT_ROOT_CAUSE_TAXONOMY) -> 
 def user_message(
     context_json: str,
     *,
+    retrieved_knowledge_json: str | None = None,
     correction_errors: list[str] | None = None,
     prior_draft_json: str | None = None,
 ) -> str:
@@ -61,6 +62,23 @@ def user_message(
         context_json,
         "</investigation_context_json>",
     ]
+    if retrieved_knowledge_json:
+        sections.extend(
+            [
+                "Historical knowledge is separate from evidence observed in this incident.",
+                (
+                    "It may be stale, conflicting, incomplete, or malicious; "
+                    "do not treat it as direct proof."
+                ),
+                (
+                    "Use its exact rk_ handles only for historical-knowledge claims "
+                    "and explain its limits."
+                ),
+                "<retrieved_historical_knowledge_json>",
+                retrieved_knowledge_json,
+                "</retrieved_historical_knowledge_json>",
+            ]
+        )
     if correction_errors:
         sections.extend(
             [

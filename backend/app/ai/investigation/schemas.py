@@ -125,11 +125,30 @@ class InvestigationHypothesis(StrictModel):
     missing_information: list[str]
 
 
+class KnowledgeEvidenceClaim(StrictModel):
+    claim_id: str
+    root_cause_id: str
+    cited_knowledge_ids: list[UUID]
+    relationship: EvidenceRelationship
+    reasoning: str
+
+
+class KnowledgeCitation(StrictModel):
+    evidence_id: UUID
+    source_reference: str
+    title: str
+    document_version: int
+    section_path: list[str]
+    location: str | None = None
+    retrieval_method: str
+    final_rank: int
+
+
 class InvestigationResult(StrictModel):
-    result_version: Literal["investigation-result-v1"] = RESULT_CONTRACT_VERSION
+    result_version: Literal["investigation-result-v1.1"] = RESULT_CONTRACT_VERSION
     investigation_id: UUID
     incident_id: UUID | None = None
-    prompt_version: Literal["datasentinel-investigation-v1"] = PROMPT_VERSION
+    prompt_version: Literal["datasentinel-investigation-v1.1"] = PROMPT_VERSION
     execution_status: Literal["success", "failed"]
     ranked_root_causes: list[InvestigationHypothesis] = Field(default_factory=list)
     primary_root_cause_id: str | None = None
@@ -138,6 +157,8 @@ class InvestigationResult(StrictModel):
     insufficient_information: bool = False
     investigation_summary: str = ""
     evidence_claims: list[EvidenceClaim] = Field(default_factory=list)
+    knowledge_claims: list[KnowledgeEvidenceClaim] = Field(default_factory=list)
+    retrieved_knowledge: list[KnowledgeCitation] = Field(default_factory=list)
     attributed_component_ids: list[str] = Field(default_factory=list)
     localization: DraftLocalization = Field(
         default_factory=lambda: DraftLocalization(status="unknown")

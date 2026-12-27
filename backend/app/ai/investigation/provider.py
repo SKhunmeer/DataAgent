@@ -25,6 +25,7 @@ from app.ai.investigation.schemas import ModelInvestigationDraft, ProviderRespon
 from app.config import Settings, get_settings
 from app.evaluation.taxonomy import DEFAULT_ROOT_CAUSE_TAXONOMY
 from app.observability.metrics import metrics
+from app.rag.schemas import RetrievedKnowledge
 from app.schemas.investigation_model_input import InvestigationModelInput
 from app.security.redaction import redact_json
 
@@ -38,6 +39,7 @@ class InvestigationProvider(Protocol):
         *,
         correction_errors: list[str] | None = None,
         prior_draft: dict[str, Any] | None = None,
+        retrieved_knowledge: list[RetrievedKnowledge] | None = None,
     ) -> ProviderResponse: ...
 
 
@@ -82,6 +84,7 @@ class OpenAICompatibleInvestigationProvider:
         *,
         correction_errors: list[str] | None = None,
         prior_draft: dict[str, Any] | None = None,
+        retrieved_knowledge: list[RetrievedKnowledge] | None = None,
     ) -> ProviderResponse:
         context_json = context.model_dump_json()
         safe_prior = redact_json(prior_draft) if prior_draft is not None else None
@@ -95,6 +98,15 @@ class OpenAICompatibleInvestigationProvider:
             HumanMessage(
                 content=user_message(
                     context_json,
+                    retrieved_knowledge_json=(
+                        json.dumps(
+                            [item.model_dump(mode="json") for item in retrieved_knowledge],
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        )
+                        if retrieved_knowledge
+                        else None
+                    ),
                     correction_errors=correction_errors,
                     prior_draft_json=prior_json,
                 )

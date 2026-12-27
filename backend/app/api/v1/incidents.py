@@ -9,6 +9,7 @@ from app.ai.investigation.service import investigate_context
 from app.auth.dependencies import CurrentContext, SessionDep, require_roles
 from app.errors import AppError
 from app.models.incident import INCIDENT_SEVERITIES, INCIDENT_STATUSES
+from app.rag.service import retrieve_for_investigation
 from app.schemas.incidents import (
     EvidenceCreateRequest,
     EvidenceOut,
@@ -165,9 +166,16 @@ async def investigate_incident(
     investigation_context = await build_investigation_context(
         session, context.organization.id, incident_id
     )
+    retrieved_knowledge = await retrieve_for_investigation(
+        session,
+        context.organization.id,
+        investigation_context,
+        allowed_roles=[context.membership.role],
+    )
     result = await investigate_context(
         investigation_context,
         incident_id=incident_id,
+        retrieved_knowledge=retrieved_knowledge,
     )
     await incident_service.record_audit(
         session,

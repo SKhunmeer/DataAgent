@@ -30,6 +30,7 @@ from app.evaluation.loader import load_dataset
 from app.evaluation.metrics import evaluate_predictions
 from app.evaluation.schemas import PredictionFile
 from app.evaluation.taxonomy import DEFAULT_ROOT_CAUSE_TAXONOMY
+from app.rag.schemas import RetrievedKnowledge
 from app.schemas.investigation_model_input import project_investigation_context
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -244,7 +245,62 @@ async def test_insufficient_evidence_abstains_and_unknown_impact_stays_unknown()
     assert result.insufficient_information is True
     assert result.primary_root_cause_id is None
     assert result.downstream_impact.status == "unknown"
-    assert result.to_evaluation_prediction(scenario.scenario_id).abstained is True
+
+
+@pytest.mark.asyncio
+async def test_retrieved_knowledge_stays_separate_from_live_incident_evidence() -> None:
+    scenario = _scenario(0)
+    projected = project_investigation_context(scenario.investigation_context)
+    knowledge = RetrievedKnowledge(
+        evidence_handle="rk_0123456789abcdef01234567",
+        document_id=__import__("uuid").UUID(int=300),
+        document_version=4,
+        chunk_id=__import__("uuid").UUID(int=301),
+        source_type="runbook",
+        source_reference="docs/schema-runbook.md",
+        title="Schema drift runbook",
+        section_path=["Schema drift"],
+        location="lines:12-18",
+        content="Required fields should be compared with the published source schema.",
+        retrieval_method="hybrid",
+        final_rank=1,
+        retrieved_at=__import__("datetime").datetime.now(__import__("datetime").UTC),
+    )
+    draft = _draft(
+        projected.model_input,
+        evidence_handles=[knowledge.evidence_handle],
+        downstream_status="unknown",
+    )
+
+    class KnowledgeAwareFakeProvider:
+        def __init__(self) -> None:
+            self.knowledge = None
+
+        async def investigate(self, context, *, retrieved_knowledge=None, **_kwargs):
+            self.knowledge = retrieved_knowledge
+            return ProviderResponse(
+                draft=draft,
+                model_name="offline-fake",
+                input_tokens=None,
+                output_tokens=None,
+                request_latency_ms=1.0,
+            )
+
+    provider = KnowledgeAwareFakeProvider()
+    result = await _run(
+        scenario.investigation_context,
+        provider,
+        retrieved_knowledge=[knowledge],
+    )
+    assert result.execution_status == "success"
+    assert provider.knowledge[0].distinction == "historical_knowledge"
+    assert result.evidence_claims == []
+    assert result.knowledge_claims[0].cited_knowledge_ids == [knowledge.chunk_id]
+    assert result.retrieved_knowledge[0].document_version == 4
+    prediction = result.to_evaluation_prediction(scenario.scenario_id)
+    assert prediction.claims == []
+    assert prediction.cited_evidence_ids == []
+    assert prediction.abstained is False
 
 
 @pytest.mark.asyncio

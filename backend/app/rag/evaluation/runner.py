@@ -1,0 +1,312 @@
+"""Deterministic retrieval strategy comparison using a test-only hash embedder."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import sys
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID, uuid5
+
+from app.rag.embeddings.providers.deterministic_test import DeterministicTestEmbeddingProvider
+from app.rag.evaluation.loader import RAGEvaluationDataError, load_retrieval_dataset
+from app.rag.evaluation.metrics import (
+    average_precision,
+    hit_rate_at_k,
+    ndcg_at_k,
+    precision_at_k,
+    recall_at_k,
+    reciprocal_rank,
+)
+from app.rag.evaluation.schemas import (
+    QueryMetrics,
+    RAGEvaluationReport,
+    RetrievalDataset,
+    RetrievalQuery,
+    StrategyMetrics,
+)
+from app.rag.retrieval.dense import dense_rank
+from app.rag.retrieval.hybrid import reciprocal_rank_fusion
+from app.rag.retrieval.mmr import select_mmr
+from app.rag.retrieval.sparse import lexical_score, sparse_rank
+from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
+
+_NAMESPACE = UUID("c4d389cc-03ae-47ee-b19f-2d1ad038d9a1")
+STRATEGIES = ("dense", "sparse", "hybrid", "hybrid_reranked", "mmr")
+
+
+def _id(value: str) -> UUID:
+    return uuid5(_NAMESPACE, value)
+
+
+def _build_chunks(
+    dataset: RetrievalDataset,
+    vectors: list[list[float]],
+    model_name: str,
+    dimensions: int,
+) -> tuple[list[KnowledgeChunk], dict[UUID, str]]:
+    org_ids = {_id(f"tenant:{item.tenant_key}") for item in dataset.queries}
+    documents = dataset.documents
+    chunks: list[KnowledgeChunk] = []
+    id_lookup: dict[UUID, str] = {}
+    timestamp = datetime(2025, 1, 1, tzinfo=UTC)
+    for document, vector in zip(documents, vectors, strict=True):
+        chunk_uuid = _id(f"chunk:{document.chunk_id}")
+        id_lookup[chunk_uuid] = document.chunk_id
+        chunks.append(
+            KnowledgeChunk(
+                id=chunk_uuid,
+                organization_id=_id(f"tenant:{document.tenant_key}"),
+                document_id=_id(f"document:{document.document_id}"),
+                document_version=1,
+                source_type=document.source_type,
+                source_reference=document.document_id,
+                title=document.title,
+                sequence=0,
+                content=document.content,
+                content_kind="prose",
+                metadata=document.metadata,
+                content_hash=hashlib.sha256(document.content.encode()).hexdigest(),
+                embedding=vector,
+                embedding_model=model_name,
+                embedding_dimensions=dimensions,
+                created_at=timestamp,
+            )
+        )
+    if not chunks or not org_ids:
+        raise ValueError("retrieval dataset requires documents and tenant queries")
+    return chunks, id_lookup
+
+
+def _fixture_rerank(query: str, candidates: list[RetrievalCandidate], top_k: int):
+    scored = [
+        (
+            candidate,
+            lexical_score(query, candidate.chunk.content, candidate.chunk.title)
+            + (candidate.dense_score or 0.0),
+        )
+        for candidate in candidates
+    ]
+    scored.sort(key=lambda item: (-item[1], str(item[0].chunk.id)))
+    return [
+        candidate.model_copy(
+            update={"retrieval_method": "reranked", "reranker_score": score, "final_rank": rank}
+        )
+        for rank, (candidate, score) in enumerate(scored[:top_k], 1)
+    ]
+
+
+def _strategy_candidates(
+    strategy: str,
+    query: RetrievalQuery,
+    chunks: list[KnowledgeChunk],
+    query_vector: list[float],
+    top_k: int,
+) -> list[RetrievalCandidate]:
+    tenant_chunks = [
+        item for item in chunks if item.organization_id == _id(f"tenant:{query.tenant_key}")
+    ]
+    dense = dense_rank(tenant_chunks, query_vector, top_k=max(top_k, 30))
+    sparse = sparse_rank(tenant_chunks, query.query, top_k=max(top_k, 30))
+    if strategy == "dense":
+        return dense[:top_k]
+    if strategy == "sparse":
+        return sparse[:top_k]
+    ranked = reciprocal_rank_fusion(dense, sparse, top_k=max(top_k, 30))
+    if strategy == "hybrid_reranked":
+        ranked = _fixture_rerank(query.query, ranked, max(top_k, 30))
+    elif strategy == "mmr":
+        ranked = select_mmr(ranked, top_k=max(top_k, 30), lambda_mult=0.7)
+    return ranked[:top_k]
+
+
+def _sufficient(strategy: str, ranked: list[RetrievalCandidate]) -> bool:
+    if not ranked:
+        return False
+    if strategy == "dense":
+        return (ranked[0].dense_score or 0.0) >= 0.18
+    if strategy == "sparse":
+        return (ranked[0].sparse_score or 0.0) >= 0.55
+    return any((item.dense_score or 0.0) >= 0.18 for item in ranked) or any(
+        (item.sparse_score or 0.0) >= 0.55 for item in ranked
+    )
+
+
+def _query_metrics(
+    strategy: str,
+    query: RetrievalQuery,
+    ranked: list[RetrievalCandidate],
+    id_lookup: dict[UUID, str],
+    top_k: int,
+) -> QueryMetrics:
+    ids = [id_lookup[item.chunk.id] for item in ranked]
+    grades = {item.chunk_id: item.relevance_grade for item in query.relevant_chunks}
+    relevant = set(grades)
+    detected = not _sufficient(strategy, ranked)
+    duplicate_count = len(ids) - len({item.chunk.content_hash for item in ranked})
+    return QueryMetrics(
+        query_id=query.query_id,
+        precision_at_k=precision_at_k(ids, relevant, top_k),
+        recall_at_k=recall_at_k(ids, relevant, top_k),
+        reciprocal_rank=reciprocal_rank(ids, relevant),
+        ndcg_at_k=ndcg_at_k(ids, grades, top_k),
+        hit_rate_at_k=hit_rate_at_k(ids, relevant, top_k),
+        average_precision=average_precision(ids, relevant),
+        context_relevance=sum(grades.get(item, 0) for item in ids) / (3 * top_k),
+        context_coverage=recall_at_k(ids, relevant, top_k),
+        duplicate_retrieval_rate=duplicate_count / len(ids) if ids else 0.0,
+        source_diversity=(
+            len({item.chunk.document_id for item in ranked}) / len(ranked) if ranked else 0.0
+        ),
+        retrieval_failed=not ranked and not query.insufficient_knowledge,
+        insufficient_knowledge_expected=query.insufficient_knowledge,
+        insufficient_knowledge_detected=detected,
+        insufficient_knowledge_correct=detected == query.insufficient_knowledge,
+        tenant_filter_correct=all(
+            item.chunk.organization_id == _id(f"tenant:{query.tenant_key}") for item in ranked
+        ),
+        retrieved_chunk_ids=ids,
+        missing_relevant_chunk_ids=sorted(relevant - set(ids)),
+    )
+
+
+async def evaluate_dataset(
+    dataset: RetrievalDataset,
+    *,
+    top_k: int = 5,
+    evaluated_at: datetime | None = None,
+) -> RAGEvaluationReport:
+    if top_k < 1:
+        raise ValueError("top_k must be positive")
+    embedder = DeterministicTestEmbeddingProvider()
+    vectors = (await embedder.embed_documents([item.content for item in dataset.documents])).vectors
+    chunks, id_lookup = _build_chunks(dataset, vectors, embedder.model_name, embedder.dimensions)
+    query_vectors = {
+        item.query_id: await embedder.embed_query(item.query) for item in dataset.queries
+    }
+    strategy_results: list[StrategyMetrics] = []
+    for strategy in STRATEGIES:
+        query_results: list[QueryMetrics] = []
+        for query in dataset.queries:
+            ranked = _strategy_candidates(
+                strategy, query, chunks, query_vectors[query.query_id], top_k
+            )
+            query_results.append(_query_metrics(strategy, query, ranked, id_lookup, top_k))
+        labelled = [
+            item
+            for item, query in zip(query_results, dataset.queries, strict=True)
+            if query.relevant_chunks
+        ]
+
+        def mean(values: list[float]) -> float | None:
+            return sum(values) / len(values) if values else None
+
+        strategy_results.append(
+            StrategyMetrics(
+                strategy=strategy,
+                query_count=len(query_results),
+                precision_at_k=mean([item.precision_at_k for item in query_results]),
+                recall_at_k=mean([item.recall_at_k for item in query_results]),
+                mrr=mean([item.reciprocal_rank for item in query_results]),
+                ndcg_at_k=mean([item.ndcg_at_k for item in query_results]),
+                hit_rate_at_k=mean([item.hit_rate_at_k for item in query_results]),
+                mean_average_precision=mean([item.average_precision for item in labelled]),
+                context_relevance=mean([item.context_relevance for item in query_results]),
+                context_coverage=mean([item.context_coverage for item in query_results]),
+                duplicate_retrieval_rate=mean(
+                    [item.duplicate_retrieval_rate for item in query_results]
+                ),
+                source_diversity=mean([item.source_diversity for item in query_results]),
+                retrieval_failure_rate=mean(
+                    [float(item.retrieval_failed) for item in query_results]
+                ),
+                insufficient_knowledge_accuracy=mean(
+                    [float(item.insufficient_knowledge_correct) for item in query_results]
+                ),
+                tenant_filter_correctness=mean(
+                    [float(item.tenant_filter_correct) for item in query_results]
+                ),
+                per_query=query_results,
+            )
+        )
+    return RAGEvaluationReport(
+        dataset_version=dataset.dataset_version,
+        evaluated_at=evaluated_at or datetime.now(UTC),
+        top_k=top_k,
+        embedding_model=embedder.model_name,
+        reranker_model="deterministic-fixture-reranker-v1",
+        retrieval_configuration={
+            "rrf_k": 60,
+            "dense_weight": 1.0,
+            "sparse_weight": 1.0,
+            "mmr_lambda": 0.7,
+            "insufficient_dense_threshold": 0.18,
+            "insufficient_sparse_threshold": 0.55,
+            "tenant_filter_before_retrieval": True,
+        },
+        query_count=len(dataset.queries),
+        failed_query_ids=[
+            item.query_id
+            for strategy in strategy_results
+            for item in strategy.per_query
+            if item.retrieval_failed
+        ],
+        strategies=strategy_results,
+    )
+
+
+def render_summary(report: RAGEvaluationReport) -> str:
+    lines = [
+        f"DataSentinel RAG evaluation {report.evaluator_version} / {report.dataset_version}",
+        f"Mode: {report.evaluation_mode}; queries: {report.query_count}; top-k: {report.top_k}",
+        f"Embedding fixture: {report.embedding_model}; reranker fixture: {report.reranker_model}",
+        "strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant",
+    ]
+    for item in report.strategies:
+        lines.append(
+            f"{item.strategy:<20} {item.precision_at_k:.3f}  {item.recall_at_k:.3f}  "
+            f"{item.mrr:.3f}  {item.ndcg_at_k:.3f}  {item.hit_rate_at_k:.3f}  "
+            f"{item.mean_average_precision:.3f}  {item.insufficient_knowledge_accuracy:.3f}  "
+            f"{item.tenant_filter_correctness:.3f}"
+        )
+    return "\n".join(lines)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    default_path = Path(__file__).resolve().parent / "datasets" / "v1" / "retrieval.json"
+    parser = argparse.ArgumentParser(description="Compare deterministic RAG retrieval strategies.")
+    parser.add_argument("--dataset", type=Path, default=default_path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--summary", type=Path)
+    parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--evaluated-at")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        dataset = load_retrieval_dataset(args.dataset)
+        timestamp = datetime.fromisoformat(args.evaluated_at) if args.evaluated_at else None
+        report = asyncio.run(evaluate_dataset(dataset, top_k=args.top_k, evaluated_at=timestamp))
+        serialized = json.dumps(report.model_dump(mode="json"), sort_keys=True, indent=2) + "\n"
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(serialized, encoding="utf-8")
+        summary = render_summary(report)
+        if args.summary:
+            args.summary.parent.mkdir(parents=True, exist_ok=True)
+            args.summary.write_text(summary + "\n", encoding="utf-8")
+        print(summary)
+        print(f"RAG evaluation report: {args.output}")
+        return 0
+    except (RAGEvaluationDataError, ValueError, OSError) as exc:
+        print(f"RAG evaluation failed: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

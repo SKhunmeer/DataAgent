@@ -15,11 +15,14 @@ from app.ai.investigation.schemas import (
     DraftLocalization,
     InvestigationHypothesis,
     InvestigationResult,
+    KnowledgeCitation,
+    KnowledgeEvidenceClaim,
     ModelInvestigationDraft,
 )
 from app.config import Settings, get_settings
 from app.evaluation.taxonomy import DEFAULT_ROOT_CAUSE_TAXONOMY
 from app.observability.metrics import metrics
+from app.rag.schemas import RetrievedKnowledge
 from app.schemas.investigation import InvestigationContext
 from app.schemas.investigation_model_input import (
     ModelInputProjectionError,
@@ -71,6 +74,7 @@ def _build_success_result(
     incident_id: UUID | None,
     state: dict[str, object],
     evidence_handle_to_uuid: dict[str, UUID],
+    retrieved_knowledge: list[RetrievedKnowledge],
     latency_ms: float,
     settings: Settings,
 ) -> InvestigationResult:
@@ -87,19 +91,43 @@ def _build_success_result(
         )
         for index, item in enumerate(draft.ranked_root_causes, start=1)
     ]
-    claims = []
+    live_claims = []
+    knowledge_claims = []
+    knowledge_by_handle = {item.evidence_handle: item for item in retrieved_knowledge}
     for claim in draft.evidence_claims:
-        claims.append(
-            {
-                "claim_id": claim.claim_id,
-                "root_cause_id": claim.root_cause_id,
-                "cited_evidence_ids": [
-                    evidence_handle_to_uuid[handle] for handle in claim.evidence_handles
-                ],
-                "relationship": claim.relationship,
-                "reasoning": redact_text(claim.reasoning, 500),
-            }
-        )
+        live_handles = [
+            handle for handle in claim.evidence_handles if handle in evidence_handle_to_uuid
+        ]
+        knowledge_handles = [
+            handle for handle in claim.evidence_handles if handle in knowledge_by_handle
+        ]
+        safe_reasoning = redact_text(claim.reasoning, 500)
+        if live_handles:
+            live_claims.append(
+                {
+                    "claim_id": f"{claim.claim_id}-incident"
+                    if knowledge_handles
+                    else claim.claim_id,
+                    "root_cause_id": claim.root_cause_id,
+                    "cited_evidence_ids": [
+                        evidence_handle_to_uuid[handle] for handle in live_handles
+                    ],
+                    "relationship": claim.relationship,
+                    "reasoning": safe_reasoning,
+                }
+            )
+        if knowledge_handles:
+            knowledge_claims.append(
+                KnowledgeEvidenceClaim(
+                    claim_id=f"{claim.claim_id}-historical" if live_handles else claim.claim_id,
+                    root_cause_id=claim.root_cause_id,
+                    cited_knowledge_ids=[
+                        knowledge_by_handle[handle].chunk_id for handle in knowledge_handles
+                    ],
+                    relationship=claim.relationship,
+                    reasoning=safe_reasoning,
+                )
+            )
     records = state.get("usage_records", [])
     if not isinstance(records, list):
         records = []
@@ -116,6 +144,19 @@ def _build_success_result(
         missing = projected.get("missing_information", [])
         if isinstance(missing, list):
             limitations.extend(str(item) for item in missing)
+    knowledge_citations = [
+        KnowledgeCitation(
+            evidence_id=item.chunk_id,
+            source_reference=redact_text(item.source_reference, 1_000),
+            title=redact_text(item.title, 500),
+            document_version=item.document_version,
+            section_path=[redact_text(section, 500) for section in item.section_path],
+            location=redact_text(item.location, 200) if item.location else None,
+            retrieval_method=item.retrieval_method,
+            final_rank=item.final_rank,
+        )
+        for item in retrieved_knowledge
+    ]
     return InvestigationResult(
         investigation_id=investigation_id,
         incident_id=incident_id,
@@ -126,7 +167,9 @@ def _build_success_result(
         abstained=draft.abstained,
         insufficient_information=draft.insufficient_information,
         investigation_summary=redact_text(draft.investigation_summary, 2_000),
-        evidence_claims=claims,
+        evidence_claims=live_claims,
+        knowledge_claims=knowledge_claims,
+        retrieved_knowledge=knowledge_citations,
         attributed_component_ids=draft.attributed_component_ids,
         localization=DraftLocalization(
             status=draft.localization.status,
@@ -155,6 +198,7 @@ async def investigate_context(
     incident_id: UUID | None = None,
     provider: InvestigationProvider | None = None,
     settings: Settings | None = None,
+    retrieved_knowledge: list[RetrievedKnowledge] | None = None,
 ) -> InvestigationResult:
     """Investigate an already-authorized context; no database access occurs here."""
     effective_settings = settings or get_settings()
@@ -173,6 +217,7 @@ async def investigate_context(
             latency_ms=0.0,
         )
     incident_id = incident_id or context_incident_id
+    knowledge = retrieved_knowledge or []
     started = time.monotonic()
     metrics.incr("datasentinel_ai_investigations_total", outcome="started")
     logger.info(
@@ -213,7 +258,10 @@ async def investigate_context(
         )
 
     graph = build_investigation_graph(selected_provider)
-    initial_state = {"model_input": projected.model_input.model_dump(mode="json")}
+    initial_state = {
+        "model_input": projected.model_input.model_dump(mode="json"),
+        "retrieved_knowledge": [item.model_dump(mode="json") for item in knowledge],
+    }
     try:
         state = await asyncio.wait_for(
             graph.ainvoke(
@@ -296,6 +344,7 @@ async def investigate_context(
             incident_id=incident_id,
             state=state,
             evidence_handle_to_uuid=projected.evidence_handle_to_uuid,
+            retrieved_knowledge=knowledge,
             latency_ms=elapsed,
             settings=effective_settings,
         )

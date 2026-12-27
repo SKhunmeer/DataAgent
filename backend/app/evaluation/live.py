@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.ai.investigation import PROMPT_VERSION
 from app.ai.investigation.errors import InvestigationError
 from app.ai.investigation.provider import InvestigationProvider, configured_provider
 from app.ai.investigation.schemas import InvestigationResult
@@ -129,7 +130,7 @@ def _prediction_for_runner_failure(scenario_id: str, model_name: str) -> Evaluat
     return EvaluationPrediction(
         scenario_id=scenario_id,
         model_name=model_name,
-        prompt_version="datasentinel-investigation-v1",
+        prompt_version=PROMPT_VERSION,
         execution_status="failed",
         error_category="runner_error",
     )

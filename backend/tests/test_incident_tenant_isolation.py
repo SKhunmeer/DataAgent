@@ -165,7 +165,7 @@ async def test_ai_investigation_route_is_authenticated_tenant_scoped_and_audited
     incident_id = incident.json()["id"]
     called: list[str] = []
 
-    async def fake_investigate(_context, *, incident_id):
+    async def fake_investigate(_context, *, incident_id, retrieved_knowledge=None):
         called.append(str(incident_id))
         return InvestigationResult(
             investigation_id=UUID(int=1),

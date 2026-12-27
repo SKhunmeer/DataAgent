@@ -11,10 +11,13 @@ from app.ai.investigation.schemas import ModelInvestigationDraft, ProviderRespon
 from app.ai.investigation.state import InvestigationState
 from app.evaluation.taxonomy import DEFAULT_ROOT_CAUSE_TAXONOMY
 from app.observability.metrics import metrics
+from app.rag.schemas import RetrievedKnowledge
 from app.schemas.investigation_model_input import (
     MAX_MODEL_INPUT_BYTES,
     InvestigationModelInput,
 )
+
+MAX_RETRIEVED_KNOWLEDGE_BYTES = 64_000
 
 
 def _walk(value: Any, key: str = "") -> set[str]:
@@ -73,11 +76,25 @@ def prepare_context(state: InvestigationState) -> InvestigationState:
         if len(serialized.encode("utf-8")) > MAX_MODEL_INPUT_BYTES:
             return {"terminal_error_category": "invalid_context"}
         handles = [item.id for item in context.evidence_references]
+        knowledge = [
+            RetrievedKnowledge.model_validate(item) for item in state.get("retrieved_knowledge", [])
+        ]
+        knowledge_size = len(
+            json.dumps(
+                [item.model_dump(mode="json") for item in knowledge],
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        )
+        if knowledge_size > MAX_RETRIEVED_KNOWLEDGE_BYTES:
+            return {"terminal_error_category": "invalid_context"}
+        handles.extend(item.evidence_handle for item in knowledge)
         if len(handles) != len(set(handles)):
             return {"terminal_error_category": "invalid_context"}
         component_ids = _walk(context.model_dump(mode="json"))
         return {
             "model_input": context.model_dump(mode="json"),
+            "retrieved_knowledge": [item.model_dump(mode="json") for item in knowledge],
             "evidence_handles": handles,
             "component_ids": sorted(component_ids),
             "lineage_targets": sorted(_lineage_targets(context)),
@@ -107,8 +124,15 @@ async def investigate(
     provider: InvestigationProvider,
 ) -> InvestigationState:
     context = InvestigationModelInput.model_validate(state["model_input"])
+    knowledge = [
+        RetrievedKnowledge.model_validate(item) for item in state.get("retrieved_knowledge", [])
+    ]
     try:
-        response = await provider.investigate(context)
+        response = (
+            await provider.investigate(context, retrieved_knowledge=knowledge)
+            if knowledge
+            else await provider.investigate(context)
+        )
     except ProviderResponseError:
         return {
             "draft": None,
@@ -202,13 +226,18 @@ async def correct_once(
         return {"terminal_error_category": "invalid_model_output"}
     metrics.incr("datasentinel_ai_correction_attempts_total")
     context = InvestigationModelInput.model_validate(state["model_input"])
+    knowledge = [
+        RetrievedKnowledge.model_validate(item) for item in state.get("retrieved_knowledge", [])
+    ]
     previous = state.get("draft")
     try:
-        response = await provider.investigate(
-            context,
-            correction_errors=state.get("correction_errors", []),
-            prior_draft=previous,
-        )
+        correction_kwargs: dict[str, Any] = {
+            "correction_errors": state.get("correction_errors", []),
+            "prior_draft": previous,
+        }
+        if knowledge:
+            correction_kwargs["retrieved_knowledge"] = knowledge
+        response = await provider.investigate(context, **correction_kwargs)
     except InvestigationError as exc:
         return {
             "draft": None,

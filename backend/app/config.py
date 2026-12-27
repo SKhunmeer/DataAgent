@@ -23,6 +23,33 @@ class Settings(BaseSettings):
     openai_retry_backoff_seconds: float = Field(default=0.25, ge=0, le=10)
     ai_investigation_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
 
+    rag_enabled: bool = False
+    rag_embedding_model: str = ""
+    rag_embedding_dimensions: int = Field(default=1536, ge=1, le=8192)
+    rag_embedding_batch_size: int = Field(default=64, ge=1, le=512)
+    rag_embedding_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    rag_embedding_max_retries: int = Field(default=1, ge=0, le=5)
+    rag_embedding_retry_backoff_seconds: float = Field(default=0.25, ge=0, le=10)
+    rag_dense_candidate_limit: int = Field(default=5_000, ge=1, le=50_000)
+    rag_retrieval_top_k: int = Field(default=12, ge=1, le=100)
+    rag_sparse_candidate_limit: int = Field(default=100, ge=1, le=2_000)
+    rag_rrf_k: int = Field(default=60, ge=1, le=1_000)
+    rag_dense_weight: float = Field(default=1.0, ge=0, le=10)
+    rag_sparse_weight: float = Field(default=1.0, ge=0, le=10)
+    rag_mmr_lambda: float = Field(default=0.7, ge=0, le=1)
+    rag_duplicate_similarity_threshold: float = Field(default=0.94, ge=0, le=1)
+    rag_reranker_enabled: bool = False
+    rag_reranker_url: str = ""
+    rag_reranker_api_key: str = ""
+    rag_reranker_model: str = ""
+    rag_reranker_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    rag_reranker_top_n: int = Field(default=30, ge=1, le=500)
+    rag_context_token_budget: int = Field(default=4_000, ge=100, le=32_000)
+    rag_max_document_bytes: int = Field(default=2_000_000, ge=1_024, le=20_000_000)
+    rag_max_chunk_chars: int = Field(default=2_000, ge=200, le=20_000)
+    rag_chunk_overlap_chars: int = Field(default=200, ge=0, le=2_000)
+    rag_max_parent_chars: int = Field(default=8_000, ge=500, le=64_000)
+
     session_cookie_name: str = "ds_session"
     session_ttl_hours: int = 24
     session_cookie_secure: bool = False
