@@ -2,13 +2,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.audit import Job
 
 _MAX_ERROR_LENGTH = 2000
+_STALE_EXHAUSTED_ERROR = "Job lease expired after maximum attempts were exhausted."
 
 
 def _utcnow() -> datetime:
@@ -38,6 +39,40 @@ async def create_job(
     return job
 
 
+async def mark_exhausted_stale_jobs_as_failed(
+    session: AsyncSession,
+    *,
+    lease_seconds: int | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Fail stale running jobs that have no attempts left.
+
+    This prevents expired jobs from being reclaimed forever after they have already
+    reached max_attempts (for example after a worker crash on the final attempt).
+    """
+    settings = get_settings()
+    lease = lease_seconds if lease_seconds is not None else settings.job_lease_seconds
+    now = now or _utcnow()
+    stale_before = now - timedelta(seconds=lease)
+    result = await session.execute(
+        update(Job)
+        .where(
+            Job.status == "running",
+            Job.locked_at < stale_before,
+            Job.attempts >= Job.max_attempts,
+        )
+        .values(
+            status="failed",
+            locked_by=None,
+            locked_at=None,
+            last_error=func.coalesce(Job.last_error, _STALE_EXHAUSTED_ERROR),
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return int(result.rowcount or 0)
+
+
 async def claim_next_job(
     session: AsyncSession,
     worker_id: str,
@@ -48,17 +83,25 @@ async def claim_next_job(
     """Claim one due job, or take over a job whose worker lease has expired.
 
     Uses FOR UPDATE SKIP LOCKED so parallel workers do not claim the same row.
+    Expired running jobs that have already exhausted max_attempts are marked failed
+    instead of being reclaimed.
     """
     settings = get_settings()
     lease = lease_seconds if lease_seconds is not None else settings.job_lease_seconds
     now = now or _utcnow()
     stale_before = now - timedelta(seconds=lease)
+
+    # Fence off stale jobs that cannot be retried so they do not remain stuck forever.
+    await mark_exhausted_stale_jobs_as_failed(session, lease_seconds=lease, now=now)
+
     stmt = (
         select(Job)
         .where(
             or_(
                 (Job.status == "queued") & (Job.run_after <= now),
-                (Job.status == "running") & (Job.locked_at < stale_before),
+                (Job.status == "running")
+                & (Job.locked_at < stale_before)
+                & (Job.attempts < Job.max_attempts),
             )
         )
         .order_by(Job.run_after.asc(), Job.created_at.asc())
@@ -67,6 +110,7 @@ async def claim_next_job(
     )
     job = (await session.execute(stmt)).scalar_one_or_none()
     if job is None:
+        await session.commit()
         return None
     job.status = "running"
     job.locked_by = worker_id
@@ -76,12 +120,34 @@ async def claim_next_job(
     return job
 
 
-async def complete_job(session: AsyncSession, job: Job) -> None:
-    job.status = "succeeded"
-    job.locked_by = None
-    job.locked_at = None
-    job.last_error = None
+async def complete_job(
+    session: AsyncSession,
+    job: Job,
+    *,
+    worker_id: str | None = None,
+) -> bool:
+    """Mark a running job succeeded.
+
+    When worker_id is provided, the update only succeeds if this worker still owns the
+    lease. Returns True when the row was updated.
+    """
+    where = [Job.id == job.id, Job.status == "running"]
+    if worker_id is not None:
+        where.append(Job.locked_by == worker_id)
+    result = await session.execute(
+        update(Job)
+        .where(*where)
+        .values(
+            status="succeeded",
+            locked_by=None,
+            locked_at=None,
+            last_error=None,
+            updated_at=_utcnow(),
+        )
+        .execution_options(synchronize_session=False)
+    )
     await session.commit()
+    return (result.rowcount or 0) == 1
 
 
 async def fail_job(
@@ -89,22 +155,42 @@ async def fail_job(
     job: Job,
     error: str,
     *,
+    worker_id: str | None = None,
     backoff_seconds: float | None = None,
     now: datetime | None = None,
-) -> bool:
-    """Record a failed attempt and return True when the job is queued for a retry."""
+) -> bool | None:
+    """Record a failed attempt.
+
+    When worker_id is provided, the update only succeeds if this worker still owns the
+    lease. Returns True when queued for retry, False when marked failed, or None when the
+    worker no longer owns the job (stale worker fenced out).
+    """
     settings = get_settings()
     backoff = backoff_seconds if backoff_seconds is not None else settings.job_retry_backoff_seconds
     now = now or _utcnow()
-    job.locked_by = None
-    job.locked_at = None
-    job.last_error = error[:_MAX_ERROR_LENGTH]
-    if job.attempts < job.max_attempts:
-        job.status = "queued"
-        job.run_after = now + timedelta(seconds=backoff * job.attempts)
-        retry = True
+    should_retry = job.attempts < job.max_attempts
+    values: dict[str, object] = {
+        "locked_by": None,
+        "locked_at": None,
+        "last_error": error[:_MAX_ERROR_LENGTH],
+        "updated_at": now,
+    }
+    if should_retry:
+        values["status"] = "queued"
+        values["run_after"] = now + timedelta(seconds=backoff * job.attempts)
     else:
-        job.status = "failed"
-        retry = False
+        values["status"] = "failed"
+
+    where = [Job.id == job.id, Job.status == "running"]
+    if worker_id is not None:
+        where.append(Job.locked_by == worker_id)
+    result = await session.execute(
+        update(Job)
+        .where(*where)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
     await session.commit()
-    return retry
+    if (result.rowcount or 0) != 1:
+        return None
+    return should_retry

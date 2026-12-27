@@ -163,3 +163,92 @@ async def test_metrics_endpoint_exposes_request_and_job_counters(client: AsyncCl
 
 async def _noop() -> None:
     return None
+
+
+async def test_stale_worker_cannot_complete_after_lease_lost() -> None:
+    organization_id = await _make_organization()
+    job_id = await _create_job(organization_id)
+
+    async with SessionLocal() as session:
+        claimed = await job_service.claim_next_job(session, "worker-a", lease_seconds=60)
+        assert claimed is not None
+        assert claimed.id == job_id
+
+    # Simulate lease expiry and takeover by another worker.
+    later = datetime.now(UTC) + timedelta(seconds=120)
+    async with SessionLocal() as session:
+        taken_over = await job_service.claim_next_job(
+            session, "worker-b", lease_seconds=60, now=later
+        )
+        assert taken_over is not None
+        assert taken_over.locked_by == "worker-b"
+        assert taken_over.attempts == 2
+
+    # Stale worker A tries to complete using its old handle; it must be fenced out.
+    async with SessionLocal() as session:
+        stale = await session.get(Job, job_id)
+        assert stale is not None
+        completed = await job_service.complete_job(session, stale, worker_id="worker-a")
+        assert completed is False
+
+    stored = await _load_job(job_id)
+    assert stored.status == "running"
+    assert stored.locked_by == "worker-b"
+    assert stored.attempts == 2
+
+
+async def test_stale_worker_cannot_fail_after_lease_lost() -> None:
+    organization_id = await _make_organization()
+    job_id = await _create_job(organization_id, max_attempts=3)
+
+    async with SessionLocal() as session:
+        claimed = await job_service.claim_next_job(session, "worker-a", lease_seconds=60)
+        assert claimed is not None
+
+    later = datetime.now(UTC) + timedelta(seconds=120)
+    async with SessionLocal() as session:
+        taken_over = await job_service.claim_next_job(
+            session, "worker-b", lease_seconds=60, now=later
+        )
+        assert taken_over is not None
+        assert taken_over.locked_by == "worker-b"
+
+    async with SessionLocal() as session:
+        stale = await session.get(Job, job_id)
+        assert stale is not None
+        result = await job_service.fail_job(
+            session, stale, "stale failure", worker_id="worker-a", backoff_seconds=1
+        )
+        assert result is None
+
+    stored = await _load_job(job_id)
+    assert stored.status == "running"
+    assert stored.locked_by == "worker-b"
+    assert stored.last_error is None
+    assert stored.attempts == 2
+
+
+async def test_expired_job_at_max_attempts_is_marked_failed_not_reclaimed() -> None:
+    organization_id = await _make_organization()
+    job_id = await _create_job(organization_id, max_attempts=1)
+
+    async with SessionLocal() as session:
+        claimed = await job_service.claim_next_job(session, "worker-a", lease_seconds=60)
+        assert claimed is not None
+        assert claimed.attempts == 1
+        assert claimed.max_attempts == 1
+
+    # Lease expires; worker died after final attempt claim.
+    later = datetime.now(UTC) + timedelta(seconds=120)
+    async with SessionLocal() as session:
+        reclaimed = await job_service.claim_next_job(
+            session, "worker-b", lease_seconds=60, now=later
+        )
+        assert reclaimed is None
+
+    stored = await _load_job(job_id)
+    assert stored.status == "failed"
+    assert stored.locked_by is None
+    assert stored.locked_at is None
+    assert stored.attempts == 1
+    assert stored.last_error is not None

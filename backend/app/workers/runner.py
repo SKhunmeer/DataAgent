@@ -107,13 +107,27 @@ class JobWorker:
         else:
             async with self._session_factory() as session:
                 stored = await session.get(Job, job_id)
-                if stored is not None:
-                    await job_service.complete_job(session, stored)
-            metrics.incr("datasentinel_jobs_succeeded_total", job_type=job_type)
-            logger.info(
-                "Job succeeded",
-                extra={"event": "job.succeeded", "job_id": str(job_id), "job_type": job_type},
-            )
+                if stored is None:
+                    return True
+                completed = await job_service.complete_job(
+                    session, stored, worker_id=self.worker_id
+                )
+            if completed:
+                metrics.incr("datasentinel_jobs_succeeded_total", job_type=job_type)
+                logger.info(
+                    "Job succeeded",
+                    extra={"event": "job.succeeded", "job_id": str(job_id), "job_type": job_type},
+                )
+            else:
+                logger.warning(
+                    "Job completion skipped because lease ownership was lost",
+                    extra={
+                        "event": "job.stale_ignored",
+                        "job_id": str(job_id),
+                        "job_type": job_type,
+                        "action": "complete",
+                    },
+                )
         return True
 
     async def _heartbeat(self, job_id: UUID, interval: float, done: asyncio.Event) -> None:
@@ -143,12 +157,24 @@ class JobWorker:
                     exc_info=True,
                 )
 
-    async def _fail(self, job_id: object, job_type: str, error: str) -> None:
-        retried = False
+    async def _fail(self, job_id: UUID, job_type: str, error: str) -> None:
+        retried: bool | None = False
         async with self._session_factory() as session:
             stored = await session.get(Job, job_id)
-            if stored is not None:
-                retried = await job_service.fail_job(session, stored, error)
+            if stored is None:
+                return
+            retried = await job_service.fail_job(session, stored, error, worker_id=self.worker_id)
+        if retried is None:
+            logger.warning(
+                "Job failure update skipped because lease ownership was lost",
+                extra={
+                    "event": "job.stale_ignored",
+                    "job_id": str(job_id),
+                    "job_type": job_type,
+                    "action": "fail",
+                },
+            )
+            return
         metric = "datasentinel_jobs_retried_total" if retried else "datasentinel_jobs_failed_total"
         metrics.incr(metric, job_type=job_type)
         logger.warning(
