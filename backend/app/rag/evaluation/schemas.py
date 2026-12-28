@@ -86,6 +86,7 @@ class StrategyMetrics(StrictRAGModel):
     retrieval_failure_rate: float | None
     insufficient_knowledge_accuracy: float | None
     tenant_filter_correctness: float | None
+    mean_retrieval_latency_ms: float | None = None
     per_query: list[QueryMetrics]
 
 

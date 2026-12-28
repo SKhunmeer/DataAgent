@@ -270,6 +270,7 @@ class RetrievalTrace(RAGModel):
     total_latency_ms: float
     empty: bool
     rerank_failed: bool = False
+    relevance_filtered_count: int = Field(default=0, ge=0)
     error_categories: list[str] = Field(default_factory=list)
 
 

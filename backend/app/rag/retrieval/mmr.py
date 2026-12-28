@@ -12,6 +12,10 @@ def _token_jaccard(left: str, right: str) -> float:
     return len(a & b) / len(a | b) if a or b else 0.0
 
 
+def content_similarity(left: str, right: str) -> float:
+    return _token_jaccard(left, right)
+
+
 def select_mmr(
     candidates: list[RetrievalCandidate],
     *,

@@ -25,7 +25,10 @@ is never represented as direct proof about the current run.
   retries and timeouts. The deterministic hash embedder is explicitly for
   tests and the offline fixture evaluator; it is not a production fallback.
 - `indexing/` stores tenant-owned document/chunk versions in PostgreSQL and
-  applies organization and access-role filters in repository queries.
+  applies organization and access-role filters in repository queries. Owners
+  see all tenant documents consistently in API and retrieval paths. Migration
+  `e9f0a1b2c3d4` adds a dense-scan composite index and backfills metadata
+  identifiers into existing search vectors.
 - `retrieval/` provides bounded exact cosine dense ranking, PostgreSQL full-text
   sparse ranking, weighted reciprocal-rank fusion, conservative query
   normalization/identifier-preserving variants, an optional HTTP reranker,
@@ -53,19 +56,40 @@ index is claimed or configured here.
 ## Retrieval and context policy
 
 Sparse retrieval is important for SQLSTATEs, table/column names, pipeline names
-and exact identifiers. Dense and sparse rankings are combined with reciprocal
-rank fusion when an embedder is configured. Reranking is optional and requires
-an explicitly configured compatible endpoint. MMR is available to evaluation
-and service callers to reduce near-duplicates while retaining source
-provenance. Parent context is fetched in a batch. Context budgeting uses a
-conservative character-to-token estimate; it is not tokenizer-exact.
+and exact identifiers. Document metadata identifiers (`pipeline_identifier`,
+`dataset_identifier`, `schema_identifier`) are included in the full-text search
+vector and identifier boost. Dense and sparse rankings are combined with
+reciprocal rank fusion when an embedder is configured; tied fusion ranks prefer
+stronger sparse evidence, then dense evidence, then a stable chunk ID.
+
+Every strategy applies configurable relevance floors (`RAG_MIN_DENSE_SCORE`,
+`RAG_STRONG_DENSE_SCORE`, `RAG_MIN_SPARSE_SCORE`). A hybrid candidate must have
+both signals above their floor or a strong dense score; single-signal candidates
+must meet the signal floor (dense-only queries use the dense floor, hybrid
+dense-only candidates require the strong dense floor). Candidates below the
+floors are dropped before reranking/MMR, and the trace reports
+`relevance_filtered_count`. The defaults are calibrated against the deterministic
+fixture embedder and must be recalibrated for a live embedding model.
+
+Reranking is optional and requires an explicitly configured compatible endpoint.
+MMR is available to evaluation and service callers to reduce near-duplicates
+while retaining source provenance. Exact duplicate hashes and near-duplicate text
+(token Jaccard at `min(RAG_DUPLICATE_SIMILARITY_THRESHOLD, 0.85)`) are suppressed
+before parent-context expansion. Parent context is fetched in a batch. Context
+budgeting uses a conservative character-to-token estimate; it is not
+tokenizer-exact.
 
 Every result has an opaque `rk_` evidence handle and document reference,
 version, chunk reference, source type, section/location, retrieval method,
 ranking information and retrieval timestamp. The database identifiers remain
 in backend provenance and the model sees only the projected safe fields and
 opaque handles. Historical knowledge is marked as historical and cannot
-replace the live evidence path.
+replace the live evidence path. Investigation results include a deterministic
+`grounding_status` (`supported`, `partially_supported`, `insufficient_evidence`,
+`retrieval_failed`, `generation_failed`). A primary hypothesis supported only by
+historical knowledge is marked `partially_supported` and gets an explicit
+limitation. Prompt blocks escape `<` and `>` in untrusted JSON so retrieved
+content cannot close its delimiter block.
 
 ## Tenant and content security
 

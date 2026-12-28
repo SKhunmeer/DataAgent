@@ -10,9 +10,9 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1 import api_router
+from app.auth.dependencies import SessionDep
 from app.config import get_settings
 from app.errors import AppError
-from app.auth.dependencies import SessionDep
 from app.observability.logging import configure_logging
 from app.observability.metrics import metrics
 

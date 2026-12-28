@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     rag_rrf_k: int = Field(default=60, ge=1, le=1_000)
     rag_dense_weight: float = Field(default=1.0, ge=0, le=10)
     rag_sparse_weight: float = Field(default=1.0, ge=0, le=10)
+    rag_min_dense_score: float = Field(default=0.15, ge=0, le=1)
+    rag_strong_dense_score: float = Field(default=0.50, ge=0, le=1)
+    rag_min_sparse_score: float = Field(default=0.55, ge=0, le=100)
     rag_mmr_lambda: float = Field(default=0.7, ge=0, le=1)
     rag_duplicate_similarity_threshold: float = Field(default=0.94, ge=0, le=1)
     rag_reranker_enabled: bool = False

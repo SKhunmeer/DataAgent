@@ -190,6 +190,10 @@ async def test_postgres_evaluator_uses_production_ingestion_and_retrieval_path()
         "mmr",
     ]
     assert all(item.query_count == len(dataset.queries) for item in report.strategies)
+    by_strategy = {item.strategy: item for item in report.strategies}
+    assert by_strategy["hybrid"].insufficient_knowledge_accuracy == 1.0
+    assert by_strategy["sparse"].insufficient_knowledge_accuracy == 1.0
+    assert by_strategy["hybrid"].mrr >= 0.9
 
 
 @pytest.mark.asyncio
@@ -446,3 +450,238 @@ async def test_postgres_retrieval_returns_versioned_provenance_and_respects_role
         assert item.source_type == "runbook"
         assert item.distinction == "historical_knowledge"
         assert visible.trace.tenant_id == organization_id
+
+
+def test_recursive_split_never_exceeds_chunk_limit_with_overlap() -> None:
+    from app.rag.ingestion.chunking.structure import recursive_split
+
+    text = " ".join(f"word{index}" for index in range(400))
+    chunks = recursive_split(text, max_chars=120, overlap=60, kind="prose")
+    assert chunks
+    assert all(len(chunk) <= 120 for chunk in chunks)
+    with pytest.raises(ValueError, match="chunk size must exceed overlap"):
+        recursive_split(text, max_chars=100, overlap=100, kind="prose")
+    with pytest.raises(ValueError, match="chunk_overlap_chars"):
+        RAGConfig(max_chunk_chars=200, chunk_overlap_chars=200)
+
+
+def test_parser_rejects_empty_content_and_tolerates_malformed_json() -> None:
+    from pydantic import ValidationError
+
+    from app.rag.ingestion.parsers.text import normalize_text
+
+    with pytest.raises(ValidationError):
+        KnowledgeDocumentInput(
+            organization_id=uuid.uuid4(),
+            source_type="data_contract",
+            source_reference="doc://empty",
+            title="Empty doc",
+            content="   ",
+        )
+    source = KnowledgeDocumentInput(
+        organization_id=uuid.uuid4(),
+        source_type="data_contract",
+        source_reference="doc://empty",
+        title="Empty doc",
+        content="\ufeff",
+    )
+    with pytest.raises(ValueError, match="empty"):
+        parse_document(source)
+    assert normalize_text(" \n \t ") == ""
+    malformed = source.model_copy(update={"content": "{not-json", "media_type": "application/json"})
+    parsed = parse_document(malformed)
+    assert parsed.sections[0].content_kind == "structured"
+    assert parsed.sections[0].text == "{not-json"
+
+
+def test_metadata_identifiers_contribute_to_lexical_relevance() -> None:
+    base = lexical_score("inventory_snapshot cron parse", "cron parse error", "Schedule")
+    boosted = lexical_score(
+        "inventory_snapshot cron parse",
+        "cron parse error",
+        "Schedule",
+        metadata={"pipeline_identifier": "inventory_snapshot"},
+    )
+    assert boosted > base
+
+
+def test_relevance_thresholds_require_consistent_hybrid_support() -> None:
+    from app.rag.retrieval.hybrid import passes_relevance_threshold
+    from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
+
+    chunk = KnowledgeChunk(
+        id=uuid.uuid4(),
+        organization_id=uuid.uuid4(),
+        document_id=uuid.uuid4(),
+        document_version=1,
+        source_type="runbook",
+        source_reference="doc://threshold",
+        title="Threshold",
+        sequence=0,
+        content="threshold content",
+        content_kind="prose",
+        content_hash="threshold",
+        created_at=datetime.now(UTC),
+    )
+
+    def candidate(dense: float | None, sparse: float | None) -> RetrievalCandidate:
+        return RetrievalCandidate(
+            chunk=chunk,
+            retrieval_method="hybrid",
+            dense_score=dense,
+            sparse_score=sparse,
+            final_rank=1,
+        )
+
+    config = {"min_dense_score": 0.15, "strong_dense_score": 0.5, "min_sparse_score": 0.55}
+    assert passes_relevance_threshold(candidate(0.9, 0.2), **config)
+    assert passes_relevance_threshold(candidate(0.3, 0.8), **config)
+    assert not passes_relevance_threshold(candidate(0.3, 0.2), **config)
+    assert not passes_relevance_threshold(candidate(0.05, 0.1), **config)
+    assert passes_relevance_threshold(candidate(None, 0.8), **config)
+    assert not passes_relevance_threshold(candidate(None, 0.2), **config)
+
+
+@pytest.mark.asyncio
+async def test_retrieval_gate_returns_empty_when_no_candidate_passes_threshold() -> None:
+    from app.rag.schemas import EmbeddingBatch
+
+    class OrthogonalEmbedder:
+        model_name = "orthogonal-test"
+        dimensions = 2
+
+        async def embed_documents(self, texts):
+            return EmbeddingBatch(
+                model=self.model_name,
+                dimensions=self.dimensions,
+                vectors=[[1.0, 0.0] for _ in texts],
+            )
+
+        async def embed_query(self, _text):
+            return [0.0, 1.0]
+
+    organization_id = uuid.uuid4()
+    async with SessionLocal() as session:
+        session.add(
+            Organization(
+                id=organization_id,
+                name="RAG Threshold",
+                slug=f"rag-threshold-{organization_id.hex}",
+            )
+        )
+        await session.commit()
+        embedder = OrthogonalEmbedder()
+        await IngestionService(
+            KnowledgeRepository(session),
+            config=RAGConfig(),
+            embedder=embedder,
+        ).ingest(
+            KnowledgeDocumentInput(
+                organization_id=organization_id,
+                source_type="runbook",
+                source_reference="synthetic://threshold",
+                title="Database runbook",
+                content="SQLSTATE 08001 listener health check.",
+            )
+        )
+        response = await RetrievalService(
+            KnowledgeRepository(session), config=RAGConfig(), embedder=embedder
+        ).retrieve(
+            organization_id,
+            "unrelated zzz token",
+            strategy="hybrid",
+            filters=RetrievalFilter(),
+        )
+        assert response.records == []
+        assert response.trace.empty is True
+        assert response.trace.relevance_filtered_count >= 0
+
+
+@pytest.mark.asyncio
+async def test_retrieval_enforces_two_tenant_boundaries_and_suppresses_near_duplicates() -> None:
+    from app.rag.schemas import KnowledgeDocumentInput
+
+    org_a, org_b = uuid.uuid4(), uuid.uuid4()
+    async with SessionLocal() as session:
+        session.add_all(
+            [
+                Organization(id=org_a, name="Org A", slug=f"org-a-{org_a.hex}"),
+                Organization(id=org_b, name="Org B", slug=f"org-b-{org_b.hex}"),
+            ]
+        )
+        await session.commit()
+        ingestion = IngestionService(KnowledgeRepository(session), config=RAGConfig())
+        base_content = (
+            "SQLSTATE 42501 permission denied for warehouse role finance_reader "
+            "after grant change. Check role membership and grant history. "
+            "Do not rotate unrelated credentials for this failure."
+        )
+        await ingestion.ingest(
+            KnowledgeDocumentInput(
+                organization_id=org_a,
+                source_type="runbook",
+                source_reference="synthetic://org-a/guide",
+                title="Permission guide",
+                content=base_content,
+                access_roles=["admin"],
+            )
+        )
+        await ingestion.ingest(
+            KnowledgeDocumentInput(
+                organization_id=org_a,
+                source_type="runbook",
+                source_reference="synthetic://org-a/guide-copy",
+                title="Permission guide copy",
+                content=base_content + " Extra duplicate sentence.",
+                access_roles=[],
+            )
+        )
+        await ingestion.ingest(
+            KnowledgeDocumentInput(
+                organization_id=org_b,
+                source_type="runbook",
+                source_reference="synthetic://org-b/guide",
+                title="Permission guide",
+                content="SQLSTATE 42501 finance_reader role membership org-b-only secret.",
+                access_roles=[],
+            )
+        )
+        retrieval = RetrievalService(KnowledgeRepository(session), config=RAGConfig())
+        owner_result = await retrieval.retrieve(
+            org_a,
+            "SQLSTATE 42501 finance_reader grant history",
+            strategy="sparse",
+            filters=RetrievalFilter(allowed_roles=["owner"]),
+        )
+        assert owner_result.records
+        assert len({item.source_reference for item in owner_result.records}) == 1
+        assert all("org-b-only" not in item.content for item in owner_result.records)
+        member_result = await retrieval.retrieve(
+            org_a,
+            "SQLSTATE 42501 finance_reader grant history",
+            strategy="sparse",
+            filters=RetrievalFilter(allowed_roles=["member"]),
+        )
+        assert member_result.records
+        assert all(
+            item.source_reference == "synthetic://org-a/guide-copy"
+            for item in member_result.records
+        )
+
+
+def test_rag_evaluation_can_measure_latency_without_changing_default_contract() -> None:
+    import asyncio
+
+    from app.rag.evaluation.runner import evaluate_dataset
+
+    dataset = load_retrieval_dataset(RAG_DATASET)
+    fixed = datetime(2026, 12, 27, tzinfo=UTC)
+    default_report = asyncio.run(evaluate_dataset(dataset, top_k=3, evaluated_at=fixed))
+    timed_report = asyncio.run(
+        evaluate_dataset(dataset, top_k=3, evaluated_at=fixed, measure_latency=True)
+    )
+    assert all(item.mean_retrieval_latency_ms is None for item in default_report.strategies)
+    assert all(
+        item.mean_retrieval_latency_ms is not None and item.mean_retrieval_latency_ms >= 0
+        for item in timed_report.strategies
+    )

@@ -148,8 +148,17 @@ class InvestigationResult(StrictModel):
     result_version: Literal["investigation-result-v1.1"] = RESULT_CONTRACT_VERSION
     investigation_id: UUID
     incident_id: UUID | None = None
-    prompt_version: Literal["datasentinel-investigation-v1.1"] = PROMPT_VERSION
+    prompt_version: Literal[
+        "datasentinel-investigation-v1.1", "datasentinel-investigation-v1.2"
+    ] = PROMPT_VERSION
     execution_status: Literal["success", "failed"]
+    grounding_status: Literal[
+        "supported",
+        "partially_supported",
+        "insufficient_evidence",
+        "retrieval_failed",
+        "generation_failed",
+    ] = "supported"
     ranked_root_causes: list[InvestigationHypothesis] = Field(default_factory=list)
     primary_root_cause_id: str | None = None
     overall_confidence: float | None = Field(default=None, ge=0, le=1)

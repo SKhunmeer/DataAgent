@@ -3,6 +3,26 @@
 from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
 
 
+def passes_relevance_threshold(
+    candidate: RetrievalCandidate,
+    *,
+    min_dense_score: float,
+    strong_dense_score: float,
+    min_sparse_score: float,
+    dense_only_min: bool = False,
+) -> bool:
+    """Apply configurable similarity floors without letting one weak signal pass alone."""
+    dense = candidate.dense_score
+    sparse = candidate.sparse_score
+    dense_ok = dense is not None and dense >= min_dense_score
+    sparse_ok = sparse is not None and sparse >= min_sparse_score
+    if dense is not None and sparse is not None:
+        return (dense_ok and sparse_ok) or dense >= strong_dense_score
+    if dense is not None:
+        return dense >= (min_dense_score if dense_only_min else strong_dense_score)
+    return sparse_ok
+
+
 def reciprocal_rank_fusion(
     dense: list[RetrievalCandidate],
     sparse: list[RetrievalCandidate],
@@ -23,7 +43,13 @@ def reciprocal_rank_fusion(
             item[f"{method}_rank"] = row.final_rank
             item[f"{method}_score"] = getattr(row, f"{method}_score")
     ordered = sorted(
-        candidates.values(), key=lambda item: (-float(item["score"]), str(item["chunk"].id))
+        candidates.values(),
+        key=lambda item: (
+            -float(item["score"]),
+            -float(item.get("sparse_score") or 0.0),
+            -float(item.get("dense_score") or 0.0),
+            str(item["chunk"].id),
+        ),
     )
     result: list[RetrievalCandidate] = []
     for rank, item in enumerate(ordered[:top_k], start=1):

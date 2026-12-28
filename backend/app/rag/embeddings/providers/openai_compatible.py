@@ -70,7 +70,10 @@ class OpenAICompatibleEmbeddingProvider:
         retries = self._settings.rag_embedding_max_retries
         for attempt in range(retries + 1):
             try:
-                return await self._client.aembed_documents(list(texts))
+                return await asyncio.wait_for(
+                    self._client.aembed_documents(list(texts)),
+                    timeout=self._settings.rag_embedding_timeout_seconds,
+                )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -102,5 +105,7 @@ def _embedding_error_category(exc: Exception) -> str:
     if "badrequest" in class_name or status in {400, 404, 422}:
         return "invalid_request"
     if isinstance(status, int) and status >= 500:
+        return "remote"
+    if any(part in class_name for part in ("connection", "serviceunavailable", "internalserver")):
         return "remote"
     return "provider_error"

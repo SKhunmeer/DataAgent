@@ -10,7 +10,7 @@ from app.auth.dependencies import CurrentContext, SessionDep, require_roles
 from app.config import get_settings
 from app.errors import AppError
 from app.models.incident import INCIDENT_SEVERITIES, INCIDENT_STATUSES
-from app.rag.service import retrieve_for_investigation
+from app.rag.service import retrieve_for_investigation_detailed
 from app.schemas.incidents import (
     EvidenceCreateRequest,
     EvidenceOut,
@@ -178,7 +178,7 @@ async def investigate_incident(
         subject=f"{organization_id}:{actor_id}",
     )
     investigation_context = await build_investigation_context(session, organization_id, incident_id)
-    retrieved_knowledge = await retrieve_for_investigation(
+    knowledge = await retrieve_for_investigation_detailed(
         session,
         organization_id,
         investigation_context,
@@ -186,11 +186,19 @@ async def investigate_incident(
     )
     await session.rollback()
     async with investigation_slot():
-        result = await investigate_context(
-            investigation_context,
-            incident_id=incident_id,
-            retrieved_knowledge=retrieved_knowledge,
-        )
+        if knowledge.status == "failed":
+            result = await investigate_context(
+                investigation_context,
+                incident_id=incident_id,
+                retrieved_knowledge=knowledge.records,
+                retrieval_failed=True,
+            )
+        else:
+            result = await investigate_context(
+                investigation_context,
+                incident_id=incident_id,
+                retrieved_knowledge=knowledge.records,
+            )
     await investigation_service.persist_investigation_result(
         session, organization_id, incident_id, result
     )

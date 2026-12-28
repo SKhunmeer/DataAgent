@@ -13,8 +13,8 @@ from app.rag.config import RAGConfig
 from app.rag.embeddings.base import EmbeddingProvider
 from app.rag.indexing.repository import KnowledgeRepository
 from app.rag.retrieval.dense import dense_rank, merge_dense_candidates
-from app.rag.retrieval.hybrid import reciprocal_rank_fusion
-from app.rag.retrieval.mmr import select_mmr
+from app.rag.retrieval.hybrid import passes_relevance_threshold, reciprocal_rank_fusion
+from app.rag.retrieval.mmr import content_similarity, select_mmr
 from app.rag.retrieval.query import ConservativeQueryTransformer
 from app.rag.retrieval.reranking import Reranker
 from app.rag.schemas import (
@@ -173,6 +173,36 @@ class RetrievalService:
                 top_k=max(limit, self.config.reranker_top_n),
             )
 
+        before_threshold = len(ranked)
+        ranked = [
+            candidate
+            for candidate in ranked
+            if passes_relevance_threshold(
+                candidate,
+                min_dense_score=self.config.min_dense_score,
+                strong_dense_score=self.config.strong_dense_score,
+                min_sparse_score=self.config.min_sparse_score,
+                dense_only_min=strategy == "dense",
+            )
+        ]
+        if strategy == "dense":
+            ranked = [
+                candidate.model_copy(update={"dense_rank": index, "final_rank": index})
+                for index, candidate in enumerate(ranked, start=1)
+            ]
+        elif strategy == "sparse":
+            ranked = [
+                candidate.model_copy(update={"sparse_rank": index, "final_rank": index})
+                for index, candidate in enumerate(ranked, start=1)
+            ]
+        relevance_filtered_count = before_threshold - len(ranked)
+        if relevance_filtered_count:
+            metrics.incr(
+                "datasentinel_rag_threshold_filtered_total",
+                relevance_filtered_count,
+                strategy=strategy,
+            )
+
         rerank_failed = False
         if strategy == "hybrid_reranked" and self.config.reranker_enabled:
             if self.reranker is None:
@@ -243,24 +273,34 @@ class RetrievalService:
             total_latency_ms=elapsed,
             empty=not records,
             rerank_failed=rerank_failed,
+            relevance_filtered_count=relevance_filtered_count,
             error_categories=errors,
         )
         return RetrievalResponse(records=records, trace=trace)
 
-    @staticmethod
     def _suppress_duplicates(
-        ranked: list[RetrievalCandidate], top_k: int
+        self, ranked: list[RetrievalCandidate], top_k: int
     ) -> list[RetrievalCandidate]:
         selected: list[RetrievalCandidate] = []
         hashes: set[str] = set()
         for candidate in ranked:
             if candidate.chunk.content_hash in hashes:
                 continue
+            if any(self._is_near_duplicate(candidate.chunk, kept.chunk) for kept in selected):
+                continue
             hashes.add(candidate.chunk.content_hash)
             selected.append(candidate)
             if len(selected) >= top_k:
                 break
         return selected
+
+    def _text_similarity_threshold(self) -> float:
+        return min(self.config.duplicate_similarity_threshold, 0.85)
+
+    def _is_near_duplicate(self, left: KnowledgeChunk, right: KnowledgeChunk) -> bool:
+        if left.content_hash == right.content_hash:
+            return True
+        return content_similarity(left.content, right.content) >= self._text_similarity_threshold()
 
     async def _expand_and_budget(
         self, candidates: list[RetrievalCandidate], token_budget: int
@@ -284,6 +324,12 @@ class RetrievalService:
                 content = content[:max_chars]
                 estimated_tokens = max(1, (len(content) + 3) // 4)
             safe_content = redact_text(content, max_length=len(content) + 1)
+            if any(
+                content_similarity(safe_content, kept.chunk.content)
+                >= self._text_similarity_threshold()
+                for kept in selected
+            ):
+                continue
             expanded = chunk.model_copy(update={"content": safe_content})
             selected.append(item.model_copy(update={"chunk": expanded}))
             seen_context_ids.add(context_id)

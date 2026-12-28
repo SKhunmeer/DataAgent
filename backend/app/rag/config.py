@@ -1,6 +1,6 @@
 """RAG limits and strategy configuration; disabled unless explicitly enabled."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class RAGConfig(BaseModel):
@@ -20,6 +20,9 @@ class RAGConfig(BaseModel):
     hybrid_rrf_k: int = Field(default=60, ge=1, le=1_000)
     dense_weight: float = Field(default=1, ge=0, le=10)
     sparse_weight: float = Field(default=1, ge=0, le=10)
+    min_dense_score: float = Field(default=0.15, ge=0, le=1)
+    strong_dense_score: float = Field(default=0.50, ge=0, le=1)
+    min_sparse_score: float = Field(default=0.55, ge=0, le=100)
     reranker_enabled: bool = False
     reranker_url: str = ""
     reranker_api_key: str = ""
@@ -33,3 +36,11 @@ class RAGConfig(BaseModel):
     max_chunk_chars: int = Field(default=2_000, ge=200, le=20_000)
     chunk_overlap_chars: int = Field(default=200, ge=0, le=2_000)
     max_parent_chars: int = Field(default=8_000, ge=500, le=64_000)
+
+    @model_validator(mode="after")
+    def chunk_overlap_is_bounded(self) -> "RAGConfig":
+        if self.chunk_overlap_chars >= self.max_chunk_chars:
+            raise ValueError("chunk_overlap_chars must be smaller than max_chunk_chars")
+        if self.chunk_overlap_chars >= self.max_parent_chars:
+            raise ValueError("chunk_overlap_chars must be smaller than max_parent_chars")
+        return self

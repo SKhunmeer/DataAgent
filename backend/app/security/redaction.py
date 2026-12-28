@@ -11,7 +11,7 @@ _SECRET_NAMES = (
 SECRET_KEY_PATTERN = re.compile(rf"(?i)(?:{_SECRET_NAMES})")
 _SECRET_VALUE_PATTERN = re.compile(
     rf"(?i)((?:[\"']?(?:{_SECRET_NAMES})[\"']?)\s*[:=]\s*)"
-    r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\r\n,;}\]]+)"
+    r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)"
 )
 _BEARER_PATTERN = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+")
 _PRIVATE_KEY_PATTERN = re.compile(

@@ -63,6 +63,14 @@ class DocumentIndexState:
     embedding_dimensions: int | None
 
 
+def _metadata_identifier_text(metadata: dict[str, Any]) -> str:
+    return " ".join(
+        str(value)
+        for key, value in sorted(metadata.items())
+        if key.endswith("_identifier") and isinstance(value, str) and value.strip()
+    )
+
+
 class KnowledgeRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -233,7 +241,10 @@ class KnowledgeRepository:
             embedding=embedding,
             embedding_model=embedding_model if embedding is not None else None,
             embedding_dimensions=embedding_dimensions if embedding is not None else None,
-            search_vector=func.to_tsvector("simple", f"{document.title} {draft.text}"),
+            search_vector=func.to_tsvector(
+                "simple",
+                f"{document.title} {draft.text} {_metadata_identifier_text(draft.metadata)}",
+            ),
         )
 
     async def mark_failed(self, document: KnowledgeDocumentInput, category: str) -> None:
@@ -413,16 +424,7 @@ class KnowledgeRepository:
         ):
             if value is not None:
                 conditions.append(KnowledgeDocumentRow.metadata_[key].as_string() == value)
-        roles = filters.allowed_roles
-        if roles:
-            conditions.append(
-                or_(
-                    KnowledgeDocumentRow.access_roles == [],
-                    *(KnowledgeDocumentRow.access_roles.contains([role]) for role in roles),
-                )
-            )
-        else:
-            conditions.append(KnowledgeDocumentRow.access_roles == [])
+        conditions.append(self._document_access_condition(filters.allowed_roles))
         return (
             select(KnowledgeChunkRow, KnowledgeDocumentRow)
             .join(
@@ -512,8 +514,19 @@ class KnowledgeRepository:
         phrase = func.phraseto_tsquery("simple", query[:1_000])
         tsquery = phrase.op("||")(tsquery)
         rank = func.ts_rank_cd(KnowledgeChunkRow.search_vector, tsquery)
+        metadata_identifiers = func.concat_ws(
+            " ",
+            KnowledgeDocumentRow.metadata_["pipeline_identifier"].as_string(),
+            KnowledgeDocumentRow.metadata_["dataset_identifier"].as_string(),
+            KnowledgeDocumentRow.metadata_["schema_identifier"].as_string(),
+        )
         full_text = func.lower(
-            func.concat_ws(" ", KnowledgeDocumentRow.title, KnowledgeChunkRow.content)
+            func.concat_ws(
+                " ",
+                KnowledgeDocumentRow.title,
+                KnowledgeChunkRow.content,
+                metadata_identifiers,
+            )
         )
         for identifier in dict.fromkeys(_TECHNICAL_EXACT.findall(query)):
             rank = rank + case(

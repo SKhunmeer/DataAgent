@@ -7,9 +7,28 @@ from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_.$-]*|\d+")
 
 
-def lexical_score(query: str, content: str, title: str = "") -> float:
+def _metadata_identifier_values(metadata: dict[str, object] | None) -> list[str]:
+    if not metadata:
+        return []
+    return [
+        value
+        for key, value in sorted(metadata.items())
+        if key.endswith("_identifier") and isinstance(value, str) and value.strip()
+    ]
+
+
+def lexical_score(
+    query: str,
+    content: str,
+    title: str = "",
+    *,
+    metadata: dict[str, object] | None = None,
+) -> float:
     query_tokens = [item.casefold() for item in _TOKEN.findall(query)]
-    content_tokens = [item.casefold() for item in _TOKEN.findall(f"{title} {content}")]
+    metadata_text = " ".join(_metadata_identifier_values(metadata))
+    content_tokens = [
+        item.casefold() for item in _TOKEN.findall(f"{title} {content} {metadata_text}")
+    ]
     if not query_tokens or not content_tokens:
         return 0.0
     distinct = set(query_tokens)
@@ -26,7 +45,10 @@ def lexical_score(query: str, content: str, title: str = "") -> float:
 def sparse_rank(
     chunks: list[KnowledgeChunk], query: str, *, top_k: int
 ) -> list[RetrievalCandidate]:
-    ranked = [(chunk, lexical_score(query, chunk.content, chunk.title)) for chunk in chunks]
+    ranked = [
+        (chunk, lexical_score(query, chunk.content, chunk.title, metadata=chunk.metadata))
+        for chunk in chunks
+    ]
     ranked = [item for item in ranked if item[1] > 0]
     ranked.sort(key=lambda item: (-item[1], str(item[0].id)))
     return [

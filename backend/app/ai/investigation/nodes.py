@@ -99,6 +99,7 @@ def prepare_context(state: InvestigationState) -> InvestigationState:
             "component_ids": sorted(component_ids),
             "lineage_targets": sorted(_lineage_targets(context)),
             "lineage_assessment_complete": _lineage_assessment_complete(context),
+            "retrieval_failed": bool(state.get("retrieval_failed", False)),
             "correction_attempts": 0,
             "correction_errors": [],
             "validation_errors": [],

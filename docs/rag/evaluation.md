@@ -41,11 +41,48 @@ For a query with ranked IDs `R` and the labelled relevant set `G`:
   belongs to the query's tenant.
 
 The runner compares dense, sparse, reciprocal-rank-fused hybrid, hybrid plus
-local deterministic reranking, and hybrid plus MMR. The reranking and test
-embedding implementations are deterministic fixture doubles. Their results
-must not be interpreted as model or production retrieval quality. The current
-dataset is small and curated, and every strategy can overfit its limited
-technical vocabulary.
+local deterministic reranking, and hybrid plus MMR. It applies the same
+configurable relevance floors and metadata-identifier lexical boost as
+`RetrievalService`. The reranking and test embedding implementations are
+deterministic fixture doubles. Their results must not be interpreted as model
+or production retrieval quality. The current dataset is small and curated, and
+every strategy can overfit its limited technical vocabulary.
+
+`--measure-latency` records wall-clock mean latency per strategy. It is off by
+default so default reports stay byte-for-byte reproducible; baseline latency was
+not captured with the old report contract, so the comparison table uses N/A for
+that baseline.
+
+## Recorded baseline and optimized results
+
+Dataset `rag-v1`, `top_k=5`, deterministic hash embedder, same configuration.
+PostgreSQL mode exercises ingestion, repository and production retrieval. The
+remaining gap to perfect retrieval is the insufficient-knowledge query: metrics
+that average over all queries include it with zero relevance recall.
+
+| Strategy | Mode | Metric | Before | After |
+| --- | --- | --- | ---: | ---: |
+| sparse | PostgreSQL | MRR | 0.864 | 0.909 |
+| sparse | PostgreSQL | nDCG@5 | 0.876 | 0.909 |
+| sparse | PostgreSQL | MAP | 0.950 | 1.000 |
+| sparse | PostgreSQL | insufficient-knowledge accuracy | 0.909 | 1.000 |
+| hybrid | PostgreSQL | MRR | 0.864 | 0.909 |
+| hybrid | PostgreSQL | nDCG@5 | 0.876 | 0.909 |
+| hybrid | PostgreSQL | MAP | 0.950 | 1.000 |
+| hybrid | PostgreSQL | insufficient-knowledge accuracy | 0.909 | 1.000 |
+| hybrid_reranked | PostgreSQL | MRR | 0.818 | 0.864 |
+| mmr | PostgreSQL | MRR | 0.848 | 0.864 |
+| dense | PostgreSQL | MRR / recall@5 / insufficient | 0.818 / 0.909 / 0.909 | unchanged |
+| hybrid | PostgreSQL | mean retrieval latency | N/A | 8.88 ms (measured once) |
+| hybrid | fixture | mean retrieval latency | N/A | 0.58 ms (measured once) |
+
+Recall@5 and Precision@5 stayed unchanged: Precision@5 is capped by one
+labelled relevant document per five slots, and the dense-only fixture embedder
+cannot distinguish the insufficient query from the schema-drift query without
+losing recall. Dense was therefore left unchanged rather than weakened.
+Answer faithfulness and citation correctness need a live LLM judge or live
+provider run and remain unmeasured here; `semantic_entailment_evaluated` stays
+false.
 
 ID overlap does not prove semantic support or entailment. There is no semantic
 judge in this task. Retrieval latency, embedding latency, provider token usage

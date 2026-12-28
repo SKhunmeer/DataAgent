@@ -53,6 +53,7 @@ def _failure_result(
         investigation_id=investigation_id,
         incident_id=incident_id,
         execution_status="failed",
+        grounding_status="generation_failed",
         model_name=model_name,
         prompt_version=PROMPT_VERSION,
         error_category=category,
@@ -139,6 +140,44 @@ def _build_success_result(
         if isinstance(item, dict) and isinstance(item.get("model_version"), str)
     ]
     limitations = list(draft.limitations)
+    grounding_status = "supported"
+    retrieval_failed = bool(state.get("retrieval_failed", False))
+    if draft.abstained:
+        grounding_status = "retrieval_failed" if retrieval_failed else "insufficient_evidence"
+    elif draft.primary_root_cause_id is not None:
+        primary_claims = [
+            claim
+            for claim in draft.evidence_claims
+            if claim.root_cause_id == draft.primary_root_cause_id
+        ]
+        live_support = any(
+            claim.relationship.value == "supports"
+            and any(handle in evidence_handle_to_uuid for handle in claim.evidence_handles)
+            for claim in primary_claims
+        )
+        knowledge_support = any(
+            claim.relationship.value == "supports"
+            and any(handle in knowledge_by_handle for handle in claim.evidence_handles)
+            for claim in primary_claims
+        )
+        has_contradiction = any(
+            claim.relationship.value == "contradicts" for claim in primary_claims
+        )
+        if live_support and has_contradiction:
+            grounding_status = "partially_supported"
+            limitations.append(
+                "The primary hypothesis has both supporting and contradictory evidence claims."
+            )
+        elif not live_support and knowledge_support:
+            grounding_status = "partially_supported"
+            limitations.append(
+                "Historical knowledge supports the primary hypothesis; live incident evidence "
+                "does not independently support it."
+            )
+    if retrieval_failed:
+        limitations.append(
+            "Historical knowledge retrieval failed; the result uses only live incident evidence."
+        )
     projected = state.get("model_input", {})
     if isinstance(projected, dict):
         missing = projected.get("missing_information", [])
@@ -161,6 +200,7 @@ def _build_success_result(
         investigation_id=investigation_id,
         incident_id=incident_id,
         execution_status="success",
+        grounding_status=grounding_status,
         ranked_root_causes=ranked,
         primary_root_cause_id=draft.primary_root_cause_id,
         overall_confidence=draft.overall_confidence,
@@ -199,6 +239,7 @@ async def investigate_context(
     provider: InvestigationProvider | None = None,
     settings: Settings | None = None,
     retrieved_knowledge: list[RetrievedKnowledge] | None = None,
+    retrieval_failed: bool = False,
 ) -> InvestigationResult:
     """Investigate an already-authorized context; no database access occurs here."""
     effective_settings = settings or get_settings()
@@ -261,6 +302,7 @@ async def investigate_context(
     initial_state = {
         "model_input": projected.model_input.model_dump(mode="json"),
         "retrieved_knowledge": [item.model_dump(mode="json") for item in knowledge],
+        "retrieval_failed": retrieval_failed,
     }
     try:
         state = await asyncio.wait_for(

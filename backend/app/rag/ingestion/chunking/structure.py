@@ -71,8 +71,10 @@ def recursive_split(text: str, *, max_chars: int, overlap: int, kind: str) -> li
             continue
         if current:
             chunks.append(current.strip())
-            tail = current[-overlap:] if overlap else ""
-            current = f"{tail}\n\n{unit}".strip()
+            available_overlap = max(0, max_chars - len(unit) - 2)
+            tail_length = min(overlap, available_overlap) if overlap and available_overlap else 0
+            tail = current[-tail_length:] if tail_length else ""
+            current = f"{tail}\n\n{unit}".strip() if tail else unit
         else:
             current = unit
     if current.strip():
@@ -86,10 +88,8 @@ class StructureAwareChunker:
 
     def chunk(self, document: ParsedDocument) -> list[ChunkDraft]:
         results: list[ChunkDraft] = []
-        sequence = 0
         for section_index, section in enumerate(document.sections):
             results.extend(self._section_chunks(section, section_index, document))
-            sequence += len(results)
         for index, draft in enumerate(results):
             results[index] = draft.model_copy(update={"sequence": index})
         return results

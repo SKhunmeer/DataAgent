@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +24,15 @@ from app.schemas.investigation_model_input import project_investigation_context
 
 logger = logging.getLogger("datasentinel.rag.service")
 
+RetrievalStatus = Literal["not_requested", "available", "empty", "failed"]
+
+
+@dataclass(frozen=True)
+class InvestigationKnowledgeRetrieval:
+    records: list[RetrievedKnowledge]
+    status: RetrievalStatus
+    error_category: str | None = None
+
 
 def rag_config_from_settings(settings: Settings) -> RAGConfig:
     return RAGConfig(
@@ -38,6 +49,9 @@ def rag_config_from_settings(settings: Settings) -> RAGConfig:
         hybrid_rrf_k=settings.rag_rrf_k,
         dense_weight=settings.rag_dense_weight,
         sparse_weight=settings.rag_sparse_weight,
+        min_dense_score=settings.rag_min_dense_score,
+        strong_dense_score=settings.rag_strong_dense_score,
+        min_sparse_score=settings.rag_min_sparse_score,
         mmr_lambda=settings.rag_mmr_lambda,
         duplicate_similarity_threshold=settings.rag_duplicate_similarity_threshold,
         reranker_enabled=settings.rag_reranker_enabled,
@@ -113,17 +127,17 @@ def investigation_retrieval_query(context: InvestigationContext) -> str:
     return query[:4_000]
 
 
-async def retrieve_for_investigation(
+async def retrieve_for_investigation_detailed(
     session: AsyncSession,
     organization_id: UUID,
     context: InvestigationContext,
     *,
     allowed_roles: list[str],
     settings: Settings | None = None,
-) -> list[RetrievedKnowledge]:
+) -> InvestigationKnowledgeRetrieval:
     current = settings or get_settings()
     if not current.rag_enabled:
-        return []
+        return InvestigationKnowledgeRetrieval(records=[], status="not_requested")
     try:
         service = build_retrieval_service(session, current)
         result = await service.retrieve(
@@ -138,14 +152,19 @@ async def retrieve_for_investigation(
             ),
             filters=RetrievalFilter(allowed_roles=allowed_roles),
         )
-        return result.records
+        return InvestigationKnowledgeRetrieval(
+            records=result.records,
+            status="available" if result.records else "empty",
+        )
     except (RetrievalError, EmbeddingProviderError) as exc:
         metrics.incr("datasentinel_rag_integration_failures_total", category=exc.category)
         logger.warning(
             "Historical knowledge retrieval was unavailable; continuing without it",
             extra={"event": "rag.integration.unavailable", "category": exc.category},
         )
-        return []
+        return InvestigationKnowledgeRetrieval(
+            records=[], status="failed", error_category=exc.category
+        )
     except Exception as exc:
         metrics.incr("datasentinel_rag_integration_failures_total", category="internal_error")
         logger.warning(
@@ -156,4 +175,24 @@ async def retrieve_for_investigation(
                 "exception_type": type(exc).__name__,
             },
         )
-        return []
+        return InvestigationKnowledgeRetrieval(
+            records=[], status="failed", error_category="internal_error"
+        )
+
+
+async def retrieve_for_investigation(
+    session: AsyncSession,
+    organization_id: UUID,
+    context: InvestigationContext,
+    *,
+    allowed_roles: list[str],
+    settings: Settings | None = None,
+) -> list[RetrievedKnowledge]:
+    result = await retrieve_for_investigation_detailed(
+        session,
+        organization_id,
+        context,
+        allowed_roles=allowed_roles,
+        settings=settings,
+    )
+    return result.records

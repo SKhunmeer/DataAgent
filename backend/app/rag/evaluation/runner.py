@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import sys
+import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from uuid import UUID, uuid5
 
 from sqlalchemy import delete
 
+from app.rag.config import RAGConfig
 from app.rag.embeddings.providers.deterministic_test import DeterministicTestEmbeddingProvider
 from app.rag.evaluation.loader import RAGEvaluationDataError, load_retrieval_dataset
 from app.rag.evaluation.metrics import (
@@ -32,7 +34,7 @@ from app.rag.evaluation.schemas import (
     StrategyMetrics,
 )
 from app.rag.retrieval.dense import dense_rank
-from app.rag.retrieval.hybrid import reciprocal_rank_fusion
+from app.rag.retrieval.hybrid import passes_relevance_threshold, reciprocal_rank_fusion
 from app.rag.retrieval.mmr import select_mmr
 from app.rag.retrieval.sparse import lexical_score, sparse_rank
 from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
@@ -102,7 +104,12 @@ def _fixture_rerank(query: str, candidates: list[RetrievalCandidate], top_k: int
     scored = [
         (
             candidate,
-            lexical_score(query, candidate.chunk.content, candidate.chunk.title)
+            lexical_score(
+                query,
+                candidate.chunk.content,
+                candidate.chunk.title,
+                metadata=candidate.chunk.metadata,
+            )
             + (candidate.dense_score or 0.0),
         )
         for candidate in candidates
@@ -116,40 +123,58 @@ def _fixture_rerank(query: str, candidates: list[RetrievalCandidate], top_k: int
     ]
 
 
+def _relevant_candidates(
+    candidates: list[RetrievalCandidate], config: RAGConfig, *, dense_only_min: bool = False
+) -> list[RetrievalCandidate]:
+    return [
+        candidate
+        for candidate in candidates
+        if passes_relevance_threshold(
+            candidate,
+            min_dense_score=config.min_dense_score,
+            strong_dense_score=config.strong_dense_score,
+            min_sparse_score=config.min_sparse_score,
+            dense_only_min=dense_only_min,
+        )
+    ]
+
+
 def _strategy_candidates(
     strategy: str,
     query: RetrievalQuery,
     chunks: list[KnowledgeChunk],
     query_vector: list[float],
     top_k: int,
+    config: RAGConfig | None = None,
 ) -> list[RetrievalCandidate]:
+    effective_config = config or RAGConfig()
     tenant_chunks = [
         item for item in chunks if item.organization_id == _id(f"tenant:{query.tenant_key}")
     ]
     dense = dense_rank(tenant_chunks, query_vector, top_k=max(top_k, 30))
     sparse = sparse_rank(tenant_chunks, query.query, top_k=max(top_k, 30))
     if strategy == "dense":
-        return dense[:top_k]
-    if strategy == "sparse":
-        return sparse[:top_k]
-    ranked = reciprocal_rank_fusion(dense, sparse, top_k=max(top_k, 30))
-    if strategy == "hybrid_reranked":
-        ranked = _fixture_rerank(query.query, ranked, max(top_k, 30))
-    elif strategy == "mmr":
-        ranked = select_mmr(ranked, top_k=max(top_k, 30), lambda_mult=0.7)
+        ranked = _relevant_candidates(dense, effective_config, dense_only_min=True)
+    elif strategy == "sparse":
+        ranked = _relevant_candidates(sparse, effective_config)
+    else:
+        ranked = _relevant_candidates(
+            reciprocal_rank_fusion(dense, sparse, top_k=max(top_k, 30)),
+            effective_config,
+        )
+        if strategy == "hybrid_reranked":
+            ranked = _fixture_rerank(query.query, ranked, max(top_k, 30))
+        elif strategy == "mmr":
+            ranked = select_mmr(
+                ranked, top_k=max(top_k, 30), lambda_mult=effective_config.mmr_lambda
+            )
+        ranked = _relevant_candidates(ranked, effective_config)
     return ranked[:top_k]
 
 
 def _sufficient(strategy: str, ranked: list[RetrievalCandidate]) -> bool:
-    if not ranked:
-        return False
-    if strategy == "dense":
-        return (ranked[0].dense_score or 0.0) >= 0.18
-    if strategy == "sparse":
-        return (ranked[0].sparse_score or 0.0) >= 0.55
-    return any((item.dense_score or 0.0) >= 0.18 for item in ranked) or any(
-        (item.sparse_score or 0.0) >= 0.55 for item in ranked
-    )
+    del strategy
+    return bool(ranked)
 
 
 def _query_metrics(
@@ -195,9 +220,11 @@ async def evaluate_dataset(
     *,
     top_k: int = 5,
     evaluated_at: datetime | None = None,
+    measure_latency: bool = False,
 ) -> RAGEvaluationReport:
     if top_k < 1:
         raise ValueError("top_k must be positive")
+    config = RAGConfig()
     embedder = DeterministicTestEmbeddingProvider()
     vectors = (await embedder.embed_documents([item.content for item in dataset.documents])).vectors
     chunks, id_lookup = _build_chunks(dataset, vectors, embedder.model_name, embedder.dimensions)
@@ -207,10 +234,13 @@ async def evaluate_dataset(
     strategy_results: list[StrategyMetrics] = []
     for strategy in STRATEGIES:
         query_results: list[QueryMetrics] = []
+        latencies_ms: list[float] = []
         for query in dataset.queries:
+            started = time.perf_counter()
             ranked = _strategy_candidates(
-                strategy, query, chunks, query_vectors[query.query_id], top_k
+                strategy, query, chunks, query_vectors[query.query_id], top_k, config
             )
+            latencies_ms.append(max(0.0, (time.perf_counter() - started) * 1_000))
             query_results.append(_query_metrics(strategy, query, ranked, id_lookup, top_k))
         labelled = [
             item
@@ -246,6 +276,7 @@ async def evaluate_dataset(
                 tenant_filter_correctness=mean(
                     [float(item.tenant_filter_correct) for item in query_results]
                 ),
+                mean_retrieval_latency_ms=mean(latencies_ms) if measure_latency else None,
                 per_query=query_results,
             )
         )
@@ -256,12 +287,14 @@ async def evaluate_dataset(
         embedding_model=embedder.model_name,
         reranker_model="deterministic-fixture-reranker-v1",
         retrieval_configuration={
-            "rrf_k": 60,
-            "dense_weight": 1.0,
-            "sparse_weight": 1.0,
-            "mmr_lambda": 0.7,
-            "insufficient_dense_threshold": 0.18,
-            "insufficient_sparse_threshold": 0.55,
+            "rrf_k": config.hybrid_rrf_k,
+            "dense_weight": config.dense_weight,
+            "sparse_weight": config.sparse_weight,
+            "mmr_lambda": config.mmr_lambda,
+            "min_dense_score": config.min_dense_score,
+            "strong_dense_score": config.strong_dense_score,
+            "min_sparse_score": config.min_sparse_score,
+            "metadata_identifier_boost": True,
             "tenant_filter_before_retrieval": True,
         },
         query_count=len(dataset.queries),
@@ -281,6 +314,7 @@ async def evaluate_postgres_dataset(
     *,
     top_k: int = 5,
     evaluated_at: datetime | None = None,
+    measure_latency: bool = False,
 ) -> RAGEvaluationReport:
     """Exercise PostgreSQL ingestion/repository/retrieval with deterministic provider doubles."""
     from app.models.identity import Organization
@@ -345,7 +379,9 @@ async def evaluate_postgres_dataset(
         strategy_results: list[StrategyMetrics] = []
         for strategy in STRATEGIES:
             per_query: list[QueryMetrics] = []
+            latencies_ms: list[float] = []
             for query in dataset.queries:
+                started = time.perf_counter()
                 result = await retrieval.retrieve(
                     org_ids[query.tenant_key],
                     query.query,
@@ -353,6 +389,7 @@ async def evaluate_postgres_dataset(
                     filters=RetrievalFilter(allowed_roles=["owner"]),
                     top_k=top_k,
                 )
+                latencies_ms.append(max(0.0, (time.perf_counter() - started) * 1_000))
                 mapped = [source_to_chunk[item.source_reference] for item in result.records]
                 grades = {item.chunk_id: item.relevance_grade for item in query.relevant_chunks}
                 relevant = set(grades)
@@ -425,6 +462,7 @@ async def evaluate_postgres_dataset(
                     tenant_filter_correctness=mean(
                         [float(item.tenant_filter_correct) for item in per_query]
                     ),
+                    mean_retrieval_latency_ms=mean(latencies_ms) if measure_latency else None,
                     per_query=per_query,
                 )
             )
@@ -441,6 +479,10 @@ async def evaluate_postgres_dataset(
                 "dense_batch_size": config.dense_batch_size,
                 "rrf_k": config.hybrid_rrf_k,
                 "mmr_lambda": config.mmr_lambda,
+                "min_dense_score": config.min_dense_score,
+                "strong_dense_score": config.strong_dense_score,
+                "min_sparse_score": config.min_sparse_score,
+                "metadata_identifier_boost": True,
             },
             query_count=len(dataset.queries),
             failed_query_ids=[
@@ -469,14 +511,19 @@ def render_summary(report: RAGEvaluationReport) -> str:
         f"DataSentinel RAG evaluation {report.evaluator_version} / {report.dataset_version}",
         f"Mode: {report.evaluation_mode}; queries: {report.query_count}; top-k: {report.top_k}",
         f"Embedding: {report.embedding_model}; reranker: {report.reranker_model}",
-        "strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant",
+        "strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms",
     ]
     for item in report.strategies:
+        latency = (
+            f"{item.mean_retrieval_latency_ms:.2f}"
+            if item.mean_retrieval_latency_ms is not None
+            else "n/a"
+        )
         lines.append(
             f"{item.strategy:<20} {item.precision_at_k:.3f}  {item.recall_at_k:.3f}  "
             f"{item.mrr:.3f}  {item.ndcg_at_k:.3f}  {item.hit_rate_at_k:.3f}  "
             f"{item.mean_average_precision:.3f}  {item.insufficient_knowledge_accuracy:.3f}  "
-            f"{item.tenant_filter_correctness:.3f}"
+            f"{item.tenant_filter_correctness:.3f}  {latency}"
         )
     return "\n".join(lines)
 
@@ -489,6 +536,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--evaluated-at")
+    parser.add_argument(
+        "--measure-latency",
+        action="store_true",
+        help="record wall-clock retrieval latency (makes reports non-reproducible)",
+    )
     parser.add_argument(
         "--mode",
         choices=("fixture", "postgres"),
@@ -512,13 +564,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             async def run_postgres() -> RAGEvaluationReport:
                 async with SessionLocal() as session:
                     return await evaluate_postgres_dataset(
-                        dataset, session, top_k=args.top_k, evaluated_at=timestamp
+                        dataset,
+                        session,
+                        top_k=args.top_k,
+                        evaluated_at=timestamp,
+                        measure_latency=args.measure_latency,
                     )
 
             report = asyncio.run(run_postgres())
         else:
             report = asyncio.run(
-                evaluate_dataset(dataset, top_k=args.top_k, evaluated_at=timestamp)
+                evaluate_dataset(
+                    dataset,
+                    top_k=args.top_k,
+                    evaluated_at=timestamp,
+                    measure_latency=args.measure_latency,
+                )
             )
         serialized = json.dumps(report.model_dump(mode="json"), sort_keys=True, indent=2) + "\n"
         args.output.parent.mkdir(parents=True, exist_ok=True)
