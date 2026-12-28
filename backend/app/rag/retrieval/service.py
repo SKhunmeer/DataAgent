@@ -17,6 +17,7 @@ from app.rag.retrieval.hybrid import passes_relevance_threshold, reciprocal_rank
 from app.rag.retrieval.mmr import content_similarity, select_mmr
 from app.rag.retrieval.query import ConservativeQueryTransformer
 from app.rag.retrieval.reranking import Reranker
+from app.rag.retrieval.tokens import clamp_text_to_tokens, estimate_tokens
 from app.rag.schemas import (
     KnowledgeChunk,
     RetrievalCandidate,
@@ -245,7 +246,10 @@ class RetrievalService:
                 duplicate_similarity_threshold=self.config.duplicate_similarity_threshold,
             )
         selected = self._suppress_duplicates(ranked, limit)
+        context_started = time.perf_counter()
         selected = await self._expand_and_budget(selected, self.config.context_token_budget)
+        context_latency = max(0.0, (time.perf_counter() - context_started) * 1_000)
+        metrics.incr("datasentinel_rag_context_build_latency_ms_total", context_latency)
         retrieved_at = datetime.now(UTC)
         records = [
             self._provenance(item, index, retrieved_at)
@@ -316,13 +320,16 @@ class RetrievalService:
             if context_id in seen_context_ids:
                 continue
             content = parent.content if parent is not None else chunk.content
-            estimated_tokens = max(1, (len(content) + 3) // 4)
+            estimated_tokens = estimate_tokens(content, self.config.tokenizer_model)
             if estimated_tokens > remaining:
                 if remaining <= 0:
                     break
-                max_chars = remaining * 4
-                content = content[:max_chars]
-                estimated_tokens = max(1, (len(content) + 3) // 4)
+                content = clamp_text_to_tokens(
+                    content, remaining, self.config.tokenizer_model
+                )
+                if not content.strip():
+                    break
+                estimated_tokens = estimate_tokens(content, self.config.tokenizer_model)
             safe_content = redact_text(content, max_length=len(content) + 1)
             if any(
                 content_similarity(safe_content, kept.chunk.content)
@@ -334,6 +341,7 @@ class RetrievalService:
             selected.append(item.model_copy(update={"chunk": expanded}))
             seen_context_ids.add(context_id)
             remaining -= estimated_tokens
+            metrics.incr("datasentinel_rag_context_estimated_tokens_total", estimated_tokens)
         return selected
 
     @staticmethod

@@ -16,6 +16,7 @@ from uuid import UUID, uuid5
 from sqlalchemy import delete
 
 from app.rag.config import RAGConfig
+from app.rag.embeddings.base import EmbeddingProvider, EmbeddingProviderError
 from app.rag.embeddings.providers.deterministic_test import DeterministicTestEmbeddingProvider
 from app.rag.evaluation.loader import RAGEvaluationDataError, load_retrieval_dataset
 from app.rag.evaluation.metrics import (
@@ -221,11 +222,13 @@ async def evaluate_dataset(
     top_k: int = 5,
     evaluated_at: datetime | None = None,
     measure_latency: bool = False,
+    embedder: EmbeddingProvider | None = None,
 ) -> RAGEvaluationReport:
     if top_k < 1:
         raise ValueError("top_k must be positive")
     config = RAGConfig()
-    embedder = DeterministicTestEmbeddingProvider()
+    using_live_embedder = embedder is not None
+    embedder = embedder or DeterministicTestEmbeddingProvider()
     vectors = (await embedder.embed_documents([item.content for item in dataset.documents])).vectors
     chunks, id_lookup = _build_chunks(dataset, vectors, embedder.model_name, embedder.dimensions)
     query_vectors = {
@@ -281,12 +284,16 @@ async def evaluate_dataset(
             )
         )
     return RAGEvaluationReport(
+        evaluation_mode=(
+            "live_embedding_provider" if using_live_embedder else "deterministic_test_double"
+        ),
         dataset_version=dataset.dataset_version,
         evaluated_at=evaluated_at or datetime.now(UTC),
         top_k=top_k,
         embedding_model=embedder.model_name,
         reranker_model="deterministic-fixture-reranker-v1",
         retrieval_configuration={
+            "embedding_provider": "configured" if using_live_embedder else "deterministic_test",
             "rrf_k": config.hybrid_rrf_k,
             "dense_weight": config.dense_weight,
             "sparse_weight": config.sparse_weight,
@@ -315,6 +322,7 @@ async def evaluate_postgres_dataset(
     top_k: int = 5,
     evaluated_at: datetime | None = None,
     measure_latency: bool = False,
+    embedder: EmbeddingProvider | None = None,
 ) -> RAGEvaluationReport:
     """Exercise PostgreSQL ingestion/repository/retrieval with deterministic provider doubles."""
     from app.models.identity import Organization
@@ -340,7 +348,8 @@ async def evaluate_postgres_dataset(
     await session.flush()
     await session.commit()
     org_ids = {key: row.id for key, row in organizations.items()}
-    embedder = DeterministicTestEmbeddingProvider()
+    using_live_embedder = embedder is not None
+    embedder = embedder or DeterministicTestEmbeddingProvider()
     config = RAGConfig(
         enabled=True,
         embedding_model=embedder.model_name,
@@ -467,7 +476,11 @@ async def evaluate_postgres_dataset(
                 )
             )
         return RAGEvaluationReport(
-            evaluation_mode="postgres_production_path_test_double",
+            evaluation_mode=(
+                "live_embedding_provider"
+                if using_live_embedder
+                else "postgres_production_path_test_double"
+            ),
             dataset_version=dataset.dataset_version,
             evaluated_at=evaluated_at or datetime.now(UTC),
             top_k=top_k,
@@ -543,11 +556,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("fixture", "postgres"),
+        choices=("fixture", "postgres", "live"),
         default="fixture",
         help=(
             "fixture uses in-memory ranking; postgres uses the production retrieval path "
-            "with test doubles"
+            "with test doubles; live requires configured embedding credentials"
         ),
     )
     return parser
@@ -572,6 +585,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
 
             report = asyncio.run(run_postgres())
+        elif args.mode == "live":
+            from app.rag.service import build_embedding_provider
+
+            live_embedder = build_embedding_provider()
+            report = asyncio.run(
+                evaluate_dataset(
+                    dataset,
+                    top_k=args.top_k,
+                    evaluated_at=timestamp,
+                    measure_latency=args.measure_latency,
+                    embedder=live_embedder,
+                )
+            )
         else:
             report = asyncio.run(
                 evaluate_dataset(
@@ -591,7 +617,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(summary)
         print(f"RAG evaluation report: {args.output}")
         return 0
-    except (RAGEvaluationDataError, ValueError, OSError) as exc:
+    except (RAGEvaluationDataError, ValueError, OSError, EmbeddingProviderError) as exc:
         print(f"RAG evaluation failed: {exc}", file=sys.stderr)
         return 2
 

@@ -44,6 +44,7 @@ def rag_config_from_settings(settings: Settings) -> RAGConfig:
         embedding_max_retries=settings.rag_embedding_max_retries,
         embedding_retry_backoff_seconds=settings.rag_embedding_retry_backoff_seconds,
         dense_batch_size=settings.rag_dense_batch_size,
+        vector_backend=settings.rag_vector_backend,
         retrieval_top_k=settings.rag_retrieval_top_k,
         sparse_candidate_limit=settings.rag_sparse_candidate_limit,
         hybrid_rrf_k=settings.rag_rrf_k,
@@ -61,11 +62,18 @@ def rag_config_from_settings(settings: Settings) -> RAGConfig:
         reranker_timeout_seconds=settings.rag_reranker_timeout_seconds,
         reranker_top_n=settings.rag_reranker_top_n,
         context_token_budget=settings.rag_context_token_budget,
+        tokenizer_model=settings.openai_model,
         max_document_bytes=settings.rag_max_document_bytes,
         max_chunk_chars=settings.rag_max_chunk_chars,
         chunk_overlap_chars=settings.rag_chunk_overlap_chars,
         max_parent_chars=settings.rag_max_parent_chars,
     )
+
+
+def build_embedding_provider(settings: Settings | None = None):
+    """Build the configured embedding adapter; missing credentials fail explicitly."""
+    current = settings or get_settings()
+    return OpenAICompatibleEmbeddingProvider(current)
 
 
 def build_retrieval_service(

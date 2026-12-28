@@ -44,7 +44,7 @@ class RetrievalQuery(StrictRAGModel):
 
 
 class RetrievalDataset(StrictRAGModel):
-    dataset_version: Literal["rag-v1"]
+    dataset_version: Literal["rag-v1", "rag-v2"]
     documents: list[RetrievalDocument] = Field(min_length=1, max_length=10_000)
     queries: list[RetrievalQuery] = Field(min_length=10, max_length=1_000)
 
@@ -93,7 +93,9 @@ class StrategyMetrics(StrictRAGModel):
 class RAGEvaluationReport(StrictRAGModel):
     report_version: Literal["rag-evaluation-report-v1"] = "rag-evaluation-report-v1"
     evaluation_mode: Literal[
-        "deterministic_test_double", "postgres_production_path_test_double"
+        "deterministic_test_double",
+        "postgres_production_path_test_double",
+        "live_embedding_provider",
     ] = "deterministic_test_double"
     dataset_version: str
     evaluator_version: str = RAG_EVALUATOR_VERSION

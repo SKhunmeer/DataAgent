@@ -15,6 +15,7 @@ class RAGConfig(BaseModel):
     embedding_max_retries: int = Field(default=1, ge=0, le=5)
     embedding_retry_backoff_seconds: float = Field(default=0.25, ge=0, le=10)
     dense_batch_size: int = Field(default=256, ge=1, le=10_000)
+    vector_backend: str = Field(default="auto", pattern="^(auto|jsonb|pgvector)$")
     retrieval_top_k: int = Field(default=12, ge=1, le=100)
     sparse_candidate_limit: int = Field(default=100, ge=1, le=2_000)
     hybrid_rrf_k: int = Field(default=60, ge=1, le=1_000)
@@ -30,6 +31,7 @@ class RAGConfig(BaseModel):
     reranker_timeout_seconds: float = Field(default=10, gt=0, le=60)
     reranker_top_n: int = Field(default=30, ge=1, le=500)
     context_token_budget: int = Field(default=4_000, ge=100, le=32_000)
+    tokenizer_model: str = "gpt-4o-mini"
     mmr_lambda: float = Field(default=0.7, ge=0, le=1)
     duplicate_similarity_threshold: float = Field(default=0.94, ge=0, le=1)
     max_document_bytes: int = Field(default=2_000_000, ge=1_024, le=20_000_000)

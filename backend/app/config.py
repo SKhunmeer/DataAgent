@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     rag_embedding_max_retries: int = Field(default=1, ge=0, le=5)
     rag_embedding_retry_backoff_seconds: float = Field(default=0.25, ge=0, le=10)
     rag_dense_batch_size: int = Field(default=256, ge=1, le=10_000)
+    rag_vector_backend: str = Field(default="auto", pattern="^(auto|jsonb|pgvector)$")
     rag_retrieval_top_k: int = Field(default=12, ge=1, le=100)
     rag_sparse_candidate_limit: int = Field(default=100, ge=1, le=2_000)
     rag_rrf_k: int = Field(default=60, ge=1, le=1_000)
