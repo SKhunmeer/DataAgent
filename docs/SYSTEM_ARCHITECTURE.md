@@ -109,7 +109,7 @@ If Redis restarts, no durable data is lost. Jobs are recovered from PostgreSQL b
 ## 6. Frontend communication with FastAPI
 
 - The Next.js app calls the backend through a thin server-side proxy route. This keeps the session cookie same-origin and hides backend URLs from the browser.
-- Authentication: session cookie with `HttpOnly`, `Secure` in production, and `SameSite=Lax`. CSRF token on state-changing requests.
+- Authentication: session cookie with `HttpOnly`, `Secure` in production, and `SameSite=Lax`. State-changing requests carrying `Origin` or `Referer` must match the request host; no separate CSRF token is issued.
 - API style: JSON over REST, versioned under `/api/v1/`.
 - Long-running actions return `202 Accepted` with a job ID. The UI polls a job or incident status endpoint every few seconds. Live push (SSE) is a later option.
 - Errors use one JSON shape: `{ "error": { "code": "...", "message": "...", "details": {...} } }`.

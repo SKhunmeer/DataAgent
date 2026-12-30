@@ -1,7 +1,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Index, Integer, Text, event, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Index,
+    Integer,
+    Text,
+    event,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -60,6 +70,23 @@ class Job(UUIDPkMixin, TenantMixin, TimestampMixin, Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed')", name="status_allowed"
+        ),
+        CheckConstraint("attempts >= 0", name="attempts_nonnegative"),
+        CheckConstraint("max_attempts >= 1", name="max_attempts_positive"),
+        CheckConstraint("attempts <= max_attempts", name="attempts_bounded"),
+        CheckConstraint(
+            "(status = 'running' AND locked_by IS NOT NULL AND locked_at IS NOT NULL) OR "
+            "(status <> 'running' AND locked_by IS NULL AND locked_at IS NULL)",
+            name="lock_state_consistent",
+        ),
         Index("ix_jobs_status_run_after", "status", "run_after"),
         Index("ix_jobs_organization_id_status", "organization_id", "status"),
+        Index(
+            "ix_jobs_running_locked_at",
+            "locked_at",
+            postgresql_where=text("status = 'running'"),
+        ),
+        Index("ix_jobs_organization_id_type_status", "organization_id", "job_type", "status"),
     )

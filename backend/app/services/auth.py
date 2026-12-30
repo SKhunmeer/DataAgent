@@ -7,13 +7,14 @@ from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.errors import ConflictError, ForbiddenError, UnauthorizedError
 from app.models.identity import Membership, Organization, User, UserSession
+from app.observability.metrics import metrics
 
 logger = logging.getLogger("datasentinel.auth")
 
@@ -144,6 +145,8 @@ async def register(
 
 
 async def login(session: AsyncSession, *, email: str, password: str) -> tuple[SessionContext, str]:
+    # Housekeeping runs before any ORM objects are loaded, so rollback on failure is safe.
+    await prune_expired_sessions(session)
     normalized_email = normalize_email(email)
     result = await session.execute(select(User).where(func.lower(User.email) == normalized_email))
     user = result.scalar_one_or_none()
@@ -180,6 +183,39 @@ async def login(session: AsyncSession, *, email: str, password: str) -> tuple[Se
         user=user, organization=organization, membership=membership, session=user_session
     )
     return context, token
+
+
+async def prune_expired_sessions(session: AsyncSession, *, now: datetime | None = None) -> int:
+    """Delete expired session rows so the sessions table does not grow without bound.
+
+    Revoked sessions are intentionally retained until they expire so audit/revocation
+    state remains inspectable for the lifetime of the token.
+    """
+    now = now or datetime.now(UTC)
+    try:
+        result = await session.execute(
+            delete(UserSession).where(UserSession.expires_at <= now),
+            execution_options={"synchronize_session": False},
+        )
+        await session.flush()
+    except SQLAlchemyError:
+        # An async session cannot be reused after a failed statement.
+        await session.rollback()
+        logger.warning(
+            "Could not prune expired sessions",
+            extra={"event": "auth.session_prune_failed"},
+            exc_info=True,
+        )
+        metrics.incr("datasentinel_db_failures_total", component="session_prune")
+        return 0
+    pruned = int(result.rowcount or 0)
+    if pruned:
+        metrics.incr("datasentinel_sessions_pruned_total", amount=pruned)
+        logger.info(
+            "Expired sessions pruned",
+            extra={"event": "auth.sessions_pruned", "count": pruned},
+        )
+    return pruned
 
 
 async def resolve_session(session: AsyncSession, token: str) -> SessionContext | None:

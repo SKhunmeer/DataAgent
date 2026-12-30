@@ -1,7 +1,16 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Text, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,6 +49,9 @@ class Membership(UUIDPkMixin, CreatedAtMixin, Base):
     role: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'member', 'viewer')", name="membership_role_allowed"
+        ),
         UniqueConstraint("organization_id", "user_id"),
         Index("ix_memberships_organization_id", "organization_id"),
     )
@@ -54,3 +66,5 @@ class UserSession(UUIDPkMixin, CreatedAtMixin, Base):
     token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_sessions_expires_at", "expires_at"),)

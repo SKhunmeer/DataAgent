@@ -364,7 +364,7 @@ organizations 1---* jobs
 | incidents | (`organization_id`, `pipeline_id`, `created_at` desc) | Per-pipeline history |
 | pipeline_runs | (`pipeline_id`, `started_at` desc) | Recent runs |
 | task_runs | (`pipeline_run_id`, `status`) | Failed task lookup |
-| evidence_items | (`incident_id`, `evidence_type`) | Evidence list |
+| evidence_items | (`incident_id`, `evidence_type`), (`incident_id`, `evidence_type`, `source`, `title`) | Evidence list and bounded dedupe lookup |
 | schema_snapshots | (`organization_id`, `dataset_key`, `snapshot_at` desc) | Snapshot diff |
 | lineage_edges | (`organization_id`, `source_key`), (`organization_id`, `target_key`) | Upstream and downstream search |
 | investigation_sessions | (`incident_id`, `created_at` desc) | Latest session |
@@ -373,7 +373,8 @@ organizations 1---* jobs
 | approvals | (`proposed_fix_id`, `decided_at` desc) | Latest decision |
 | recovery_executions | (`incident_id`, `created_at` desc) | Recovery timeline |
 | audit_logs | (`organization_id`, `incident_id`, `created_at`), (`entity_type`, `entity_id`) | Timeline and entity history |
-| jobs | (`status`, `run_after`), (`organization_id`, `status`) | Queue polling |
+| jobs | (`status`, `run_after`), (`organization_id`, `status`), (`organization_id`, `job_type`, `status`), partial (`locked_at`) where `status = 'running'` | Queue polling, idempotency lookup, and stale-lease takeover |
+| sessions | (`expires_at`) | Bounded pruning of expired sessions |
 | users | (`lower(email)`) unique | Login lookup |
 
 ## 6. Tenant isolation
@@ -392,6 +393,7 @@ organizations 1---* jobs
 - Recovery requires the linked approval and the same organization. Enforced in the service layer and re-checked in the executor.
 - `audit_logs` has no update or delete permission for the application role.
 - Status values use text with check constraints. Changes need a migration.
+- `jobs` enforces allowed statuses, `0 <= attempts <= max_attempts`, and lock consistency (`running` rows must have `locked_by` and `locked_at`; all other statuses must have both NULL). `memberships.role` is constrained to the four supported roles. Migration `f1a2b3c4d5e6` normalizes legacy job lock columns before adding these constraints.
 - Secrets are never stored in these tables. Only connection references and metadata.
 
 ## 8. Assumptions and open decisions

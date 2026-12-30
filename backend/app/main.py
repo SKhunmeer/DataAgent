@@ -1,11 +1,13 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1 import api_router
@@ -23,6 +25,43 @@ def _error_response(
         status_code=status_code,
         content={"error": {"code": code, "message": message, "details": details or {}}},
     )
+
+
+_UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _host_and_port(value: str, *, default_port: int) -> tuple[str, int | None] | None:
+    try:
+        parsed = urlsplit(value)
+        if not parsed.hostname:
+            return None
+        port = parsed.port
+        if port is None or port == default_port:
+            return parsed.hostname.casefold(), None
+        return parsed.hostname.casefold(), port
+    except ValueError:
+        return None
+
+
+def _request_host_and_port(request: Request) -> tuple[str, int | None] | None:
+    host_header = request.headers.get("host")
+    if host_header:
+        return _host_and_port(f"http://{host_header}", default_port=80)
+    host = request.url.hostname
+    if not host:
+        return None
+    return host.casefold(), request.url.port
+
+
+def _is_same_origin_header(value: str, expected: tuple[str, int | None] | None) -> bool:
+    if expected is None:
+        return False
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    default_port = 443 if parsed.scheme == "https" else 80
+    candidate = _host_and_port(value, default_port=default_port)
+    return candidate is not None and candidate == expected
 
 
 @asynccontextmanager
@@ -79,10 +118,32 @@ def create_app() -> FastAPI:
         )
 
     @app.middleware("http")
+    async def _enforce_safe_origin(request: Request, call_next):  # type: ignore[no-untyped-def]
+        """Reject cross-origin browser writes that carry a session cookie.
+
+        SameSite=Lax blocks cross-site POSTs, but same-site cross-origin requests (for
+        example from an untrusted subdomain) still include cookies. Requests without
+        Origin/Referer (typical CLI/API clients) remain compatible.
+        """
+        if request.method in _UNSAFE_METHODS:
+            origin = request.headers.get("origin")
+            referer = request.headers.get("referer")
+            if origin or referer:
+                expected = _request_host_and_port(request)
+                header = origin or referer
+                if not header or not _is_same_origin_header(header, expected):
+                    return _error_response(
+                        403,
+                        "csrf_rejected",
+                        "Cross-origin request rejected.",
+                    )
+        return await call_next(request)
+
+    @app.middleware("http")
     async def _record_metrics(request: Request, call_next):  # type: ignore[no-untyped-def]
         try:
             response = await call_next(request)
-        except Exception:
+        except Exception as exc:
             route = request.scope.get("route")
             path = getattr(route, "path", "unmatched")
             metrics.incr(
@@ -91,6 +152,8 @@ def create_app() -> FastAPI:
                 path=path,
                 status="500",
             )
+            if isinstance(exc, SQLAlchemyError):
+                metrics.incr("datasentinel_db_failures_total", component="http")
             raise
         route = request.scope.get("route")
         path = getattr(route, "path", "unmatched")
@@ -115,6 +178,7 @@ def create_app() -> FastAPI:
         try:
             await session.execute(text("SELECT 1"))
         except Exception as exc:
+            metrics.incr("datasentinel_db_failures_total", component="readiness")
             raise HTTPException(status_code=503, detail="Database is not ready.") from exc
         return {"status": "ready", "database": "ok"}
 

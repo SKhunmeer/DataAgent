@@ -62,6 +62,12 @@ SYSTEM_ACTOR = "system:pipeline_failure_detector"
 
 _MAX_SNAPSHOT_LENGTH = 500
 _MAX_HISTORICAL_RUNS = 10
+_METRIC_SOURCES = frozenset({"manual", "pipeline_failure_event"})
+
+
+def _metric_source(source: str | None) -> str:
+    """Bound the incident source metric label to known system sources."""
+    return source if source in _METRIC_SOURCES else "other"
 
 
 def validate_transition(current: str, target: str) -> None:
@@ -235,7 +241,8 @@ async def create_incident(
         )
         if existing is not None:
             metrics.incr(
-                "datasentinel_incidents_deduplicated_total", source=source or payload.source
+                "datasentinel_incidents_deduplicated_total",
+                source=_metric_source(source or payload.source),
             )
             logger.info(
                 "Duplicate incident skipped",
@@ -287,7 +294,10 @@ async def create_incident(
         )
         if existing is None:
             raise
-        metrics.incr("datasentinel_incidents_deduplicated_total", source=source or payload.source)
+        metrics.incr(
+            "datasentinel_incidents_deduplicated_total",
+            source=_metric_source(source or payload.source),
+        )
         logger.info(
             "Duplicate incident skipped after unique constraint conflict",
             extra={
@@ -321,7 +331,7 @@ async def create_incident(
     if commit:
         await session.commit()
         await session.refresh(incident)
-    metrics.incr("datasentinel_incidents_created_total", source=incident.source)
+    metrics.incr("datasentinel_incidents_created_total", source=_metric_source(incident.source))
     logger.info(
         "Incident created",
         extra={
@@ -541,17 +551,32 @@ async def attach_evidence(
     key = evidence_key or fingerprint
 
     async def _find_duplicate() -> EvidenceItem | None:
-        existing = await session.execute(
+        # evidence_key stores either the supplied key or the content fingerprint, so the
+        # unique index resolves common duplicates directly.
+        by_key = await session.execute(
+            scoped_select(EvidenceItem, organization_id)
+            .where(
+                EvidenceItem.incident_id == incident_id,
+                EvidenceItem.evidence_key == key,
+            )
+            .limit(1)
+        )
+        found = by_key.scalar_one_or_none()
+        if found is not None:
+            return found
+        # A different explicit key can still repeat the same content. Since the fingerprint
+        # includes type, source, and title, only rows matching all three can be duplicates.
+        candidates = await session.execute(
             scoped_select(EvidenceItem, organization_id).where(
-                EvidenceItem.incident_id == incident_id
+                EvidenceItem.incident_id == incident_id,
+                EvidenceItem.evidence_type == payload.evidence_type,
+                EvidenceItem.source == source,
+                EvidenceItem.title == title,
             )
         )
-        for candidate in existing.scalars():
-            if candidate.evidence_key == key:
-                return candidate
+        for candidate in candidates.scalars():
             if (
-                candidate.evidence_type == payload.evidence_type
-                and _evidence_fingerprint(
+                _evidence_fingerprint(
                     evidence_type=candidate.evidence_type,
                     source=candidate.source,
                     title=candidate.title,

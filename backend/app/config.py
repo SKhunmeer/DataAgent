@@ -70,14 +70,14 @@ class Settings(BaseSettings):
     rag_max_parent_chars: int = Field(default=8_000, ge=500, le=64_000)
 
     session_cookie_name: str = "ds_session"
-    session_ttl_hours: int = 24
+    session_ttl_hours: int = Field(default=24, ge=1, le=720)
     session_cookie_secure: bool = False
 
     worker_enabled: bool = True
-    worker_poll_interval_seconds: float = 1.0
-    job_max_attempts: int = 3
-    job_retry_backoff_seconds: float = 5.0
-    job_lease_seconds: int = 60
+    worker_poll_interval_seconds: float = Field(default=1.0, gt=0, le=60)
+    job_max_attempts: int = Field(default=3, ge=1, le=100)
+    job_retry_backoff_seconds: float = Field(default=5.0, ge=0, le=3_600)
+    job_lease_seconds: int = Field(default=60, ge=1, le=3_600)
 
     @model_validator(mode="after")
     def production_cookie_requires_tls(self) -> "Settings":

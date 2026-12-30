@@ -124,6 +124,13 @@ class EvidenceItem(UUIDPkMixin, TenantMixin, CreatedAtMixin, Base):
 
     __table_args__ = (
         Index("ix_evidence_items_incident_id_evidence_type", "incident_id", "evidence_type"),
+        Index(
+            "ix_evidence_items_dedupe_lookup",
+            "incident_id",
+            "evidence_type",
+            "source",
+            "title",
+        ),
         Index("ix_evidence_items_incident_id_created_at", "incident_id", "created_at"),
         Index("ix_evidence_items_organization_id", "organization_id"),
         Index(

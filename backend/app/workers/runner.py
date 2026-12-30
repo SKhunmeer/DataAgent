@@ -2,11 +2,13 @@ import asyncio
 import logging
 import os
 import socket
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import get_settings
@@ -14,6 +16,7 @@ from app.db.session import SessionLocal
 from app.errors import PermanentJobError
 from app.models.audit import Job
 from app.observability.metrics import metrics
+from app.security.redaction import redact_text
 from app.services import jobs as job_service
 from app.workers.queue import QUEUE_KEY, get_redis
 
@@ -24,6 +27,12 @@ JobHandler = Callable[[AsyncSession, Job], Awaitable[None]]
 # redis-py uses a 5 second default socket timeout. Keep each blocking BLPOP below that
 # limit and repeat it until the poll interval ends or a signal arrives.
 _WAKEUP_SLICE_SECONDS = 1.0
+_MAX_STORED_ERROR_LENGTH = 1_000
+
+
+def _redact_error(exc: Exception) -> str:
+    """Bound and sanitize an exception message before persisting or logging it."""
+    return redact_text(f"{type(exc).__name__}: {exc}", _MAX_STORED_ERROR_LENGTH)
 
 
 def _default_handlers() -> dict[str, JobHandler]:
@@ -67,8 +76,17 @@ class JobWorker:
 
     async def process_next(self) -> bool:
         """Claim and run one job. Return False when no job is due."""
-        async with self._session_factory() as session:
-            job = await job_service.claim_next_job(session, self.worker_id)
+        try:
+            async with self._session_factory() as session:
+                job = await job_service.claim_next_job(session, self.worker_id)
+        except SQLAlchemyError:
+            metrics.incr("datasentinel_db_failures_total", component="job_claim")
+            logger.warning(
+                "Could not claim next job due to a database error",
+                extra={"event": "job.claim_db_error", "worker_id": self.worker_id},
+                exc_info=True,
+            )
+            return False
         if job is None:
             return False
 
@@ -86,70 +104,98 @@ class JobWorker:
             },
         )
 
-        handler = self.handlers.get(job_type)
-        if handler is None:
-            await self._fail(
-                job_id,
-                job_type,
-                f"No handler registered for job type '{job_type}'.",
-                retry=False,
-            )
-            return True
-
+        started = time.monotonic()
+        outcome = "no_handler"
         try:
-            done = asyncio.Event()
-            lease = get_settings().job_lease_seconds
-            heartbeat_task = asyncio.create_task(
-                self._heartbeat(job_id, max(0.05, lease / 3), done)
-            )
+            handler = self.handlers.get(job_type)
+            if handler is None:
+                await self._fail(
+                    job_id,
+                    job_type,
+                    f"No handler registered for job type '{job_type}'.",
+                    retry=False,
+                )
+                return True
+
             try:
-                async with self._session_factory() as handler_session:
-                    await handler(handler_session, job)
-            finally:
-                done.set()
-                await heartbeat_task
-        except PermanentJobError as exc:
-            logger.warning(
-                "Job failed permanently; retries will not help",
-                extra={
-                    "event": "job.permanent_failure",
-                    "job_id": str(job_id),
-                    "job_type": job_type,
-                    "reason": exc.code,
-                },
-            )
-            await self._fail(job_id, job_type, f"{type(exc).__name__}: {exc}", retry=False)
-        except Exception as exc:
-            logger.exception(
-                "Job handler failed",
-                extra={"event": "job.failed", "job_id": str(job_id), "job_type": job_type},
-            )
-            await self._fail(job_id, job_type, f"{type(exc).__name__}: {exc}")
-        else:
-            async with self._session_factory() as session:
-                stored = await session.get(Job, job_id)
-                if stored is None:
-                    return True
-                completed = await job_service.complete_job(
-                    session, stored, worker_id=self.worker_id
+                done = asyncio.Event()
+                lease = get_settings().job_lease_seconds
+                heartbeat_task = asyncio.create_task(
+                    self._heartbeat(job_id, max(0.05, lease / 3), done)
                 )
-            if completed:
-                metrics.incr("datasentinel_jobs_succeeded_total", job_type=job_type)
-                logger.info(
-                    "Job succeeded",
-                    extra={"event": "job.succeeded", "job_id": str(job_id), "job_type": job_type},
-                )
-            else:
+                try:
+                    async with self._session_factory() as handler_session:
+                        await handler(handler_session, job)
+                finally:
+                    done.set()
+                    await heartbeat_task
+            except PermanentJobError as exc:
+                outcome = "permanent_failure"
+                safe_error = _redact_error(exc)
                 logger.warning(
-                    "Job completion skipped because lease ownership was lost",
+                    "Job failed permanently; retries will not help",
                     extra={
-                        "event": "job.stale_ignored",
+                        "event": "job.permanent_failure",
                         "job_id": str(job_id),
                         "job_type": job_type,
-                        "action": "complete",
+                        "reason": exc.code,
+                        "error": safe_error,
                     },
                 )
-        return True
+                await self._fail(job_id, job_type, safe_error, retry=False)
+            except Exception as exc:
+                outcome = "failed"
+                safe_error = _redact_error(exc)
+                logger.error(
+                    "Job handler failed",
+                    extra={
+                        "event": "job.failed",
+                        "job_id": str(job_id),
+                        "job_type": job_type,
+                        "error": safe_error,
+                    },
+                    exc_info=True,
+                )
+                await self._fail(job_id, job_type, safe_error)
+            else:
+                async with self._session_factory() as session:
+                    stored = await session.get(Job, job_id)
+                    if stored is None:
+                        outcome = "missing"
+                        return True
+                    completed = await job_service.complete_job(
+                        session, stored, worker_id=self.worker_id
+                    )
+                if completed:
+                    outcome = "success"
+                    metrics.incr("datasentinel_jobs_succeeded_total", job_type=job_type)
+                    logger.info(
+                        "Job succeeded",
+                        extra={
+                            "event": "job.succeeded",
+                            "job_id": str(job_id),
+                            "job_type": job_type,
+                        },
+                    )
+                else:
+                    outcome = "stale_ignored"
+                    logger.warning(
+                        "Job completion skipped because lease ownership was lost",
+                        extra={
+                            "event": "job.stale_ignored",
+                            "job_id": str(job_id),
+                            "job_type": job_type,
+                            "action": "complete",
+                        },
+                    )
+            return True
+        finally:
+            metrics.incr(
+                "datasentinel_job_duration_seconds_total",
+                amount=max(0.0, time.monotonic() - started),
+                job_type=job_type,
+                outcome=outcome,
+            )
 
     async def _heartbeat(self, job_id: UUID, interval: float, done: asyncio.Event) -> None:
         """Extend the job lease while the handler runs, so another worker cannot take it."""
@@ -172,6 +218,7 @@ class JobWorker:
                     )
                     await session.commit()
             except Exception:
+                metrics.incr("datasentinel_db_failures_total", component="job_heartbeat")
                 logger.warning(
                     "Could not extend job lease",
                     extra={"event": "job.heartbeat_failed", "job_id": str(job_id)},
@@ -243,6 +290,7 @@ class JobWorker:
                 finally:
                     await client.aclose()
             except Exception:
+                metrics.incr("datasentinel_redis_failures_total", component="queue_wakeup")
                 logger.warning(
                     "Redis wake-up unavailable; using DB poll",
                     extra={"event": "queue.wakeup_failed"},

@@ -2,10 +2,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.errors import AppError
 from app.models.audit import Job
 
 _MAX_ERROR_LENGTH = 2000
@@ -27,11 +28,14 @@ async def create_job(
 ) -> Job:
     """Add a queued job to the session. The caller commits and then wakes the worker."""
     settings = get_settings()
+    attempts_limit = max_attempts if max_attempts is not None else settings.job_max_attempts
+    if attempts_limit < 1 or attempts_limit > 100:
+        raise AppError("Invalid job max_attempts.", code="invalid_job_config", status_code=422)
     job = Job(
         organization_id=organization_id,
         job_type=job_type,
         payload=payload or {},
-        max_attempts=max_attempts if max_attempts is not None else settings.job_max_attempts,
+        max_attempts=attempts_limit,
         run_after=run_after or _utcnow(),
     )
     session.add(job)
@@ -58,7 +62,7 @@ async def mark_exhausted_stale_jobs_as_failed(
         update(Job)
         .where(
             Job.status == "running",
-            Job.locked_at < stale_before,
+            or_(Job.locked_at < stale_before, Job.locked_at.is_(None)),
             Job.attempts >= Job.max_attempts,
         )
         .values(
@@ -99,9 +103,11 @@ async def claim_next_job(
         .where(
             or_(
                 (Job.status == "queued") & (Job.run_after <= now),
-                (Job.status == "running")
-                & (Job.locked_at < stale_before)
-                & (Job.attempts < Job.max_attempts),
+                and_(
+                    Job.status == "running",
+                    or_(Job.locked_at < stale_before, Job.locked_at.is_(None)),
+                    Job.attempts < Job.max_attempts,
+                ),
             )
         )
         .order_by(Job.run_after.asc(), Job.created_at.asc())
