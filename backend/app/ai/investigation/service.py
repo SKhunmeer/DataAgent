@@ -206,6 +206,15 @@ def _build_success_result(
         overall_confidence=draft.overall_confidence,
         abstained=draft.abstained,
         insufficient_information=draft.insufficient_information,
+        abstention_reason=(
+            redact_text(draft.abstention_reason, 1_000)
+            if draft.abstention_reason
+            else (
+                "The available evidence is insufficient to support a root-cause conclusion."
+                if draft.abstained
+                else None
+            )
+        ),
         investigation_summary=redact_text(draft.investigation_summary, 2_000),
         evidence_claims=live_claims,
         knowledge_claims=knowledge_claims,

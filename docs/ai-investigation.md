@@ -1,7 +1,9 @@
-# DataSentinel AI investigation v1
+# DataSentinel AI investigation v1.2
 
-Status: implemented as an optional read-only model-backed workflow. Diagnostic quality has
-not been measured against a live model. There is no RAG, remediation, or autonomous recovery.
+Status: implemented as an optional read-only model-backed workflow with deterministic
+evidence-sufficiency abstention and tenant-scoped historical knowledge retrieval. Diagnostic
+quality has not been measured against a live model. There is no remediation or autonomous
+recovery.
 
 ## Request boundary
 
@@ -10,7 +12,7 @@ member. It uses the existing tenant-scoped investigation-context builder, which 
 for an incident outside the caller's organization. The engine receives only that already
 authorized `InvestigationContext`; it has no database session, tenant query, or tools. The
 endpoint appends an audit event with execution status and safe identifiers, without logging
-context or evidence content. Results are returned and not persisted.
+context or evidence content. Verified results are persisted tenant-scoped and returned.
 
 When `OPENAI_API_KEY` is empty, provider use is disabled and the API returns a structured
 failed result with `provider_unavailable`. The configured `OPENAI_BASE_URL` supports the
@@ -21,19 +23,31 @@ and temperature come from backend settings. The example environment leaves the k
 
 The per-request LangGraph uses typed state and a bounded path:
 
-1. `prepare_context` validates the projected context and extracts the allowed opaque evidence
-   handles, component names, lineage targets, and explicit lineage-completeness marker.
-2. `investigate` makes one structured model request that analyzes evidence and returns ranked
+1. `prepare_context` validates the projected context and retrieved knowledge, bounds total
+   size, and extracts the allowed opaque evidence handles, component names, lineage targets,
+   and explicit lineage-completeness marker. Duplicate or oversized inputs fail closed as
+   `invalid_context`.
+2. `plan_investigation` records available and missing context sections plus evidence counts.
+   When no opaque handles or no usable incident/knowledge evidence exist, it deterministically
+   routes to `abstain` without calling the provider.
+3. `abstain` emits a valid structured abstention (`abstained=true`,
+   `insufficient_information=true`, no primary cause, no claims) with a stable reason.
+4. `investigate` makes one structured model request that analyzes evidence and returns ranked
    taxonomy causes, claims, localization, impact, uncertainty, and limitations.
-3. `verify_evidence` independently validates taxonomy IDs, evidence handles, claim-to-cause
-   links, component references, and lineage-backed impact.
-4. `correct_once` permits one model correction with static validation messages and the prior
-   structured result. A second invalid result fails closed.
-5. `finalize` marks the graph successful only when verification passes.
+5. `verify_evidence` independently validates taxonomy IDs, evidence-handle shape and
+   provenance, claim-to-cause links, primary-cause support, component references, and
+   lineage-backed impact. It also allows one bounded correction when verification fails.
+6. `correct_once` permits one model correction with static validation messages and the
+   redacted prior structured result. A second invalid result fails closed.
+7. `finalize` marks the graph successful only when verification passes; otherwise it sets a
+   terminal error category.
 
-The model call has no tools. Evidence and logs are untrusted user data, separated into a user
-message under a fixed system instruction. The model receives taxonomy definitions but no
-evaluation scenario, ground truth, expected citations, or ground-truth explanation.
+The model call has no tools. Evidence and logs are untrusted user data, separated into
+delimited user-message blocks under a fixed system instruction, with delimiter characters
+escaped in JSON content. Historical knowledge from tenant-scoped RAG is passed as a separate
+untrusted block with `rk_` handles and never treated as independent proof of current-incident
+facts. The model receives taxonomy definitions but no evaluation scenario, ground truth,
+expected citations, or ground-truth explanation.
 
 ## Contracts and evidence
 
@@ -42,17 +56,19 @@ credential patterns, and maps evidence UUIDs to deterministic opaque handles. Th
 handle-to-UUID map stays outside LangGraph state and provider input. Verified output claims
 are mapped back to UUIDs only after the graph finishes.
 
-The provider draft uses `ModelInvestigationDraft`. `InvestigationResult` is versioned as
-`investigation-result-v1`, exposes ranked taxonomy IDs and concise summaries rather than
-chain-of-thought, and records support, contradiction, and contextual claims. Every handle
-must exist in the supplied context. A valid ID is a provenance check; it does not prove that
-the cited text semantically supports the claim.
+The provider draft uses `ModelInvestigationDraft`; every cited handle must match
+`^(ev|rk)_[0-9a-f]{24}$` and exist in the supplied context. `InvestigationResult` is
+versioned as `investigation-result-v1.1`, exposes ranked taxonomy IDs and concise summaries
+rather than chain-of-thought, records support, contradiction, and contextual claims, and
+carries a redacted `abstention_reason` whenever the workflow abstains. A valid handle is a
+provenance check; it does not prove that the cited text semantically supports the claim.
 
 Localization distinguishes `confirmed`, `uncertain`, and `unknown`. Downstream impact uses
 the evaluation contract's `known`, `no_impact`, and `unknown` values. Known targets must exist
 in lineage evidence. `no_impact` requires an explicit complete lineage assessment; missing
-lineage remains unknown. Abstention is allowed with no primary cause and can return no ranked
-hypotheses when the context does not support one.
+lineage remains unknown. Abstention is a first-class outcome when evidence is absent,
+insufficient, or conflicting, when citations cannot be validated, or when structured output
+remains invalid after the single correction attempt.
 
 `InvestigationResult.to_evaluation_prediction(scenario_id)` adapts results to the existing
 `EvaluationPrediction` contract. It carries actual provider token counts and measured end-to-

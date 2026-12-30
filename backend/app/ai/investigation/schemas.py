@@ -1,6 +1,6 @@
 """Versioned result and provider-output contracts for investigations."""
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -27,10 +27,13 @@ class DraftHypothesis(StrictModel):
     missing_information: list[str] = Field(default_factory=list, max_length=20)
 
 
+EvidenceHandle = Annotated[str, Field(pattern=r"^(ev|rk)_[0-9a-f]{24}$")]
+
+
 class DraftEvidenceClaim(StrictModel):
     claim_id: str = Field(min_length=1, max_length=80)
     root_cause_id: str = Field(min_length=3, max_length=100)
-    evidence_handles: list[str] = Field(min_length=1, max_length=50)
+    evidence_handles: list[EvidenceHandle] = Field(min_length=1, max_length=50)
     relationship: EvidenceRelationship
     reasoning: str = Field(min_length=1, max_length=500)
 
@@ -65,6 +68,7 @@ class ModelInvestigationDraft(StrictModel):
     overall_confidence: float = Field(ge=0, le=1)
     abstained: bool
     insufficient_information: bool
+    abstention_reason: str | None = Field(default=None, max_length=1_000)
     investigation_summary: str = Field(min_length=1, max_length=2_000)
     evidence_claims: list[DraftEvidenceClaim] = Field(default_factory=list, max_length=100)
     localization: DraftLocalization
@@ -111,6 +115,8 @@ class ModelInvestigationDraft(StrictModel):
             raise ValueError("primary root cause must be a ranked hypothesis")
         if self.insufficient_information and not self.abstained:
             raise ValueError("insufficient information requires abstention")
+        if self.abstention_reason is not None and not self.abstained:
+            raise ValueError("abstention reason requires abstention")
         if any(claim.root_cause_id not in cause_ids for claim in self.evidence_claims):
             raise ValueError("evidence claim must reference a ranked root cause")
         return self
@@ -164,6 +170,7 @@ class InvestigationResult(StrictModel):
     overall_confidence: float | None = Field(default=None, ge=0, le=1)
     abstained: bool = False
     insufficient_information: bool = False
+    abstention_reason: str | None = None
     investigation_summary: str = ""
     evidence_claims: list[EvidenceClaim] = Field(default_factory=list)
     knowledge_claims: list[KnowledgeEvidenceClaim] = Field(default_factory=list)

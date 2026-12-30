@@ -7,8 +7,13 @@ from pydantic import ValidationError
 
 from app.ai.investigation.errors import InvestigationError, ProviderResponseError
 from app.ai.investigation.provider import InvestigationProvider
-from app.ai.investigation.schemas import ModelInvestigationDraft, ProviderResponse
-from app.ai.investigation.state import InvestigationState
+from app.ai.investigation.schemas import (
+    DraftLocalization,
+    ModelInvestigationDraft,
+    ProviderResponse,
+)
+from app.ai.investigation.state import InvestigationPlan, InvestigationState
+from app.evaluation.schemas import DownstreamImpact
 from app.evaluation.taxonomy import DEFAULT_ROOT_CAUSE_TAXONOMY
 from app.observability.metrics import metrics
 from app.rag.schemas import RetrievedKnowledge
@@ -18,6 +23,17 @@ from app.schemas.investigation_model_input import (
 )
 
 MAX_RETRIEVED_KNOWLEDGE_BYTES = 64_000
+SECTION_NAMES = (
+    "pipeline",
+    "failed_run",
+    "failed_tasks",
+    "errors",
+    "logs",
+    "configuration",
+    "historical_runs",
+    "schema_context",
+    "lineage_context",
+)
 
 
 def _walk(value: Any, key: str = "") -> set[str]:
@@ -107,6 +123,74 @@ def prepare_context(state: InvestigationState) -> InvestigationState:
         }
     except (ValidationError, KeyError, TypeError, ValueError):
         return {"terminal_error_category": "invalid_context"}
+
+
+def plan_investigation(state: InvestigationState) -> InvestigationState:
+    """Build a deterministic plan and short-circuit when no usable evidence exists."""
+    if state.get("terminal_error_category"):
+        return {}
+    try:
+        context = InvestigationModelInput.model_validate(state["model_input"])
+    except (ValidationError, KeyError, TypeError, ValueError):
+        return {"terminal_error_category": "invalid_context"}
+    available_sections = [
+        name for name in SECTION_NAMES if getattr(context, name).status == "available"
+    ]
+    missing_sections = [name for name in SECTION_NAMES if name not in available_sections]
+    section_evidence_available = any(
+        bool(getattr(context, name).items) for name in available_sections
+    )
+    knowledge_count = len(state.get("retrieved_knowledge", []))
+    handles = state.get("evidence_handles", [])
+    requires_abstention = not handles or (not section_evidence_available and not knowledge_count)
+    abstention_reason = (
+        "No usable incident evidence or historical knowledge was available."
+        if requires_abstention
+        else None
+    )
+    plan: InvestigationPlan = {
+        "available_sections": available_sections,
+        "missing_sections": missing_sections,
+        "missing_information": list(context.missing_information),
+        "evidence_handle_count": len(handles),
+        "historical_knowledge_count": knowledge_count,
+        "requires_abstention": requires_abstention,
+        "abstention_reason": abstention_reason,
+    }
+    update: InvestigationState = {
+        "plan": plan,
+        "terminal_abstention": requires_abstention,
+    }
+    if abstention_reason:
+        update["abstention_reason"] = abstention_reason
+    return update
+
+
+def abstain(state: InvestigationState) -> InvestigationState:
+    """Produce a valid structured abstention when planning finds no usable evidence."""
+    if state.get("terminal_error_category"):
+        return {}
+    reason = state.get("abstention_reason") or (
+        "No usable incident evidence or historical knowledge was available."
+    )
+    draft = ModelInvestigationDraft(
+        ranked_root_causes=[],
+        primary_root_cause_id=None,
+        overall_confidence=0.0,
+        abstained=True,
+        insufficient_information=True,
+        abstention_reason=reason,
+        investigation_summary=reason,
+        evidence_claims=[],
+        localization=DraftLocalization(status="unknown"),
+        downstream_impact=DownstreamImpact(status="unknown"),
+        attributed_component_ids=[],
+        limitations=["No root cause is asserted because no usable evidence was available."],
+    )
+    return {
+        "draft": draft.model_dump(mode="json"),
+        "abstention_reason": reason,
+    }
 
 
 def _usage_record(response: ProviderResponse) -> dict[str, Any]:
@@ -258,8 +342,16 @@ async def correct_once(
     }
 
 
-def route_after_preparation(state: InvestigationState) -> Literal["investigate", "finalize"]:
-    return "finalize" if state.get("terminal_error_category") else "investigate"
+def route_after_preparation(state: InvestigationState) -> Literal["plan", "finalize"]:
+    return "finalize" if state.get("terminal_error_category") else "plan"
+
+
+def route_after_plan(
+    state: InvestigationState,
+) -> Literal["investigate", "abstain", "finalize"]:
+    if state.get("terminal_error_category"):
+        return "finalize"
+    return "abstain" if state.get("terminal_abstention") else "investigate"
 
 
 def route_after_verification(state: InvestigationState) -> Literal["correct", "finalize"]:
