@@ -497,6 +497,20 @@ class KnowledgeRepository:
         filters: RetrievalFilter,
         limit: int,
     ) -> list[tuple[KnowledgeChunk, float]]:
+        rows = await self.sparse_candidates_scored(
+            organization_id, query=query, filters=filters, limit=limit
+        )
+        return [(chunk, score) for chunk, score, _ in rows]
+
+    async def sparse_candidates_scored(
+        self,
+        organization_id: uuid.UUID,
+        *,
+        query: str,
+        filters: RetrievalFilter,
+        limit: int,
+    ) -> list[tuple[KnowledgeChunk, float, float]]:
+        """Return chunk, boosted ts_rank_cd score, and query-term coverage fraction."""
         terms = list(
             dict.fromkeys(
                 token
@@ -514,6 +528,13 @@ class KnowledgeRepository:
         phrase = func.phraseto_tsquery("simple", query[:1_000])
         tsquery = phrase.op("||")(tsquery)
         rank = func.ts_rank_cd(KnowledgeChunkRow.search_vector, tsquery)
+        matched_terms = sum(
+            case(
+                (KnowledgeChunkRow.search_vector.op("@@")(term_query), 1),
+                else_=0,
+            )
+            for term_query in tsqueries
+        )
         metadata_identifiers = func.concat_ws(
             " ",
             KnowledgeDocumentRow.metadata_["pipeline_identifier"].as_string(),
@@ -539,9 +560,14 @@ class KnowledgeRepository:
             .order_by(rank.desc(), KnowledgeChunkRow.id)
             .limit(limit)
         )
-        rows = (await self.session.execute(statement.add_columns(rank))).all()
+        rows = (await self.session.execute(statement.add_columns(rank, matched_terms))).all()
         return [
-            (self._to_contract(chunk, document), float(score)) for chunk, document, score in rows
+            (
+                self._to_contract(chunk, document),
+                float(score),
+                min(1.0, float(matched) / len(terms)),
+            )
+            for chunk, document, score, matched in rows
         ]
 
     async def get_parent(self, chunk: KnowledgeChunk) -> KnowledgeChunk | None:

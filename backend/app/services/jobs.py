@@ -186,10 +186,7 @@ async def fail_job(
     if worker_id is not None:
         where.append(Job.locked_by == worker_id)
     result = await session.execute(
-        update(Job)
-        .where(*where)
-        .values(**values)
-        .execution_options(synchronize_session=False)
+        update(Job).where(*where).values(**values).execution_options(synchronize_session=False)
     )
     await session.commit()
     if (result.rowcount or 0) != 1:

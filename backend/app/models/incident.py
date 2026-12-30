@@ -7,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -170,6 +171,15 @@ class LineageEdge(UUIDPkMixin, TenantMixin, CreatedAtMixin, Base):
     )
 
     __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "source_type",
+            "source_key",
+            "target_type",
+            "target_key",
+            "edge_type",
+            name="uq_lineage_edges_organization_id",
+        ),
         Index(
             "ix_lineage_edges_organization_id_source_key",
             "organization_id",

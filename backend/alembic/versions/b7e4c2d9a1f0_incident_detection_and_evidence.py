@@ -49,9 +49,7 @@ def _replace_status_check(name: str, sql: str) -> None:
 def upgrade() -> None:
     op.add_column("incidents", sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("incidents", sa.Column("error_summary", sa.Text(), nullable=True))
-    op.add_column(
-        "incidents", sa.Column("failure_classification", sa.Text(), nullable=True)
-    )
+    op.add_column("incidents", sa.Column("failure_classification", sa.Text(), nullable=True))
 
     # Reconcile any legacy/WIP values before tightening the check constraint.
     op.execute(sa.text("UPDATE incidents SET status = 'new' WHERE status = 'open'"))
@@ -87,9 +85,7 @@ def upgrade() -> None:
         "incidents",
         ["organization_id", "pipeline_run_id", "failed_task_run_id"],
         unique=True,
-        postgresql_where=sa.text(
-            "pipeline_run_id IS NOT NULL AND failed_task_run_id IS NOT NULL"
-        ),
+        postgresql_where=sa.text("pipeline_run_id IS NOT NULL AND failed_task_run_id IS NOT NULL"),
     )
 
     op.add_column("evidence_items", sa.Column("evidence_key", sa.Text(), nullable=True))

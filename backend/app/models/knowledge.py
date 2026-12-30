@@ -88,4 +88,12 @@ class KnowledgeChunk(UUIDPkMixin, TenantMixin, CreatedAtMixin, Base):
         Index("ix_knowledge_chunks_org_document", "organization_id", "document_id"),
         Index("ix_knowledge_chunks_document_parent", "document_id", "parent_id"),
         Index("ix_knowledge_chunks_search_vector", "search_vector", postgresql_using="gin"),
+        Index(
+            "ix_knowledge_chunks_org_embedding",
+            "organization_id",
+            "is_parent",
+            "embedding_model",
+            "embedding_dimensions",
+            "id",
+        ),
     )

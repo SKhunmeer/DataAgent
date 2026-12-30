@@ -53,6 +53,64 @@ default so default reports stay byte-for-byte reproducible; baseline latency was
 not captured with the old report contract, so the comparison table uses N/A for
 that baseline.
 
+## Sparse threshold recalibration
+
+The previous `RAG_MIN_SPARSE_SCORE=0.55` floor dropped natural-language matches:
+PostgreSQL `ts_rank_cd` returned about `0.1` per matched term (`0.1-0.3` for
+legitimate partial matches). Lowering the floor alone admitted one-word noise,
+so the gate now requires `RAG_MIN_SPARSE_SCORE=0.10` plus
+`RAG_MIN_SPARSE_COVERAGE=0.30` for non-identifier matches, while an exact
+technical identifier boost (`>= RAG_STRONG_SPARSE_SCORE=1.0`) passes without the
+coverage check. Both fixture and PostgreSQL paths compute coverage.
+
+`rag-v1`, `top_k=5`, PostgreSQL production path, deterministic provider doubles:
+
+| Strategy | Metric | Before (0.55) | After (0.10 + coverage) |
+| --- | --- | ---: | ---: |
+| sparse | MRR / nDCG@5 / MAP | 0.909 / 0.909 / 1.000 | 0.909 / 0.909 / 1.000 |
+| hybrid | MRR / nDCG@5 / MAP | 0.909 / 0.909 / 1.000 | 0.909 / 0.909 / 1.000 |
+| hybrid_reranked | MRR / nDCG@5 / MAP | 0.864 / 0.876 / 0.950 | 0.818 / 0.842 / 0.900 |
+| mmr | MRR / nDCG@5 / MAP | 0.864 / 0.876 / 0.950 | 0.864 / 0.876 / 0.950 |
+| dense | MRR / nDCG@5 / insuff | 0.818 / 0.840 / 0.909 | unchanged |
+
+The reranked drop is honest: the old high floor accidentally discarded a
+low-scoring distractor; the deterministic fixture reranker now sees it and ranks
+it above the relevant chunk on two queries. Natural-language queries with
+partial overlap are now retrieved, while the insufficient-knowledge query still
+returns no sparse/hybrid results because its best overlap is below the coverage
+floor.
+
+## rag-v2 and split results
+
+`rag-v2` adds duplicate guidance, conflicting history, updated guidance,
+prompt injection, tenant isolation, weak lexical memory wording and an ambiguous
+natural-language query. PostgreSQL path, `top_k=5`:
+
+| Strategy | P@5 | R@5 | MRR | nDCG@5 | Hit@5 | MAP | insuff | dup rate | latency ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0.314 | 0.798 | 0.821 | 0.788 | 0.857 | 0.814 | 0.929 | 0.000 | 11.68 |
+| sparse | 0.343 | 0.857 | 0.821 | 0.818 | 0.857 | 0.878 | 0.929 | 0.000 | 11.38 |
+| hybrid | 0.314 | 0.798 | 0.821 | 0.802 | 0.857 | 0.827 | 0.929 | 0.000 | 9.76 |
+| hybrid_reranked | 0.314 | 0.798 | 0.821 | 0.771 | 0.857 | 0.801 | 0.929 | 0.000 | 9.76 |
+| mmr | 0.314 | 0.798 | 0.821 | 0.776 | 0.857 | 0.769 | 0.929 | 0.000 | 9.76 |
+
+Split by labelled query type (sparse/hybrid on PostgreSQL): technical-identifier
+queries (`n=11` in `rag-v1`, `n=12` in `rag-v2`) reach MRR 0.909/0.875; the two
+`rag-v2` queries without labelled identifiers (`v2-ambiguous-failure`,
+`v2-tenant-b`) reach MRR 0.500. `v2-ambiguous-failure` fails across all
+strategies because its only lexical overlap is the title word `pipeline`; the
+`simple` text-search configuration has no stemming or synonym expansion, and the
+deterministic hash embedder cannot bridge the gap. This remains a real weakness
+for vague natural-language queries and needs a live embedding model or
+configured stemmer/synonym support.
+
+Duplicate suppression and parent-child expansion are covered by unit and
+PostgreSQL integration tests: exact and near-duplicate content is suppressed
+(`duplicate_retrieval_rate=0.000` on both datasets, including
+`v2-permission-duplicate`), and returned context is unique by parent chunk while
+retaining child provenance. Mean retrieval latency above is wall-clock on one
+local run and excludes external embedding/reranking provider calls.
+
 ## Recorded baseline and optimized results
 
 Dataset `rag-v1`, `top_k=5`, deterministic hash embedder, same configuration.

@@ -9,13 +9,27 @@ def passes_relevance_threshold(
     min_dense_score: float,
     strong_dense_score: float,
     min_sparse_score: float,
+    strong_sparse_score: float = 1.0,
+    min_sparse_coverage: float = 0.0,
     dense_only_min: bool = False,
 ) -> bool:
-    """Apply configurable similarity floors without letting one weak signal pass alone."""
+    """Apply configurable similarity floors without letting one weak signal pass alone.
+
+    PostgreSQL ts_rank_cd gives about 0.1 per matched query term, so the score
+    floor is low. Ordinary natural-language candidates must also cover a minimum
+    fraction of the query terms. Exact technical-identifier boosts (or unusually
+    high lexical scores) pass at strong_sparse_score without the coverage check.
+    """
     dense = candidate.dense_score
     sparse = candidate.sparse_score
     dense_ok = dense is not None and dense >= min_dense_score
-    sparse_ok = sparse is not None and sparse >= min_sparse_score
+    sparse_ok = False
+    if sparse is not None and sparse >= min_sparse_score:
+        sparse_ok = (
+            sparse >= strong_sparse_score
+            or candidate.sparse_coverage is None
+            or candidate.sparse_coverage >= min_sparse_coverage
+        )
     if dense is not None and sparse is not None:
         return (dense_ok and sparse_ok) or dense >= strong_dense_score
     if dense is not None:
@@ -42,6 +56,8 @@ def reciprocal_rank_fusion(
             item["score"] = float(item["score"]) + weight / (k + row.final_rank)
             item[f"{method}_rank"] = row.final_rank
             item[f"{method}_score"] = getattr(row, f"{method}_score")
+            if method == "sparse" and row.sparse_coverage is not None:
+                item["sparse_coverage"] = row.sparse_coverage
     ordered = sorted(
         candidates.values(),
         key=lambda item: (
@@ -64,6 +80,7 @@ def reciprocal_rank_fusion(
                 sparse_rank=item.get("sparse_rank"),
                 dense_score=item.get("dense_score"),
                 sparse_score=item.get("sparse_score"),
+                sparse_coverage=item.get("sparse_coverage"),
                 fusion_score=float(item["score"]),
                 final_rank=rank,
             )

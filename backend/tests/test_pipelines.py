@@ -3,9 +3,11 @@ from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 
 from app.db.session import SessionLocal
 from app.models import Membership, User
+from app.models.pipeline import TaskRun
 from app.services.auth import hash_password
 
 PIPELINES_PATH = "/api/v1/pipelines"
@@ -212,6 +214,42 @@ async def test_ingest_run_and_fetch_it(client: AsyncClient) -> None:
 
     missing = await client.get(f"{PIPELINES_PATH}/{pipeline['id']}/runs/{UUID(int=0)}")
     assert missing.status_code == 404
+
+
+async def test_pipeline_metadata_run_metadata_and_task_outputs_are_redacted(
+    client: AsyncClient,
+) -> None:
+    await _register(client, "owner@example.com", "Acme Data")
+    pipeline = await _create_pipeline(
+        client, metadata={"team": "data", "password": "pipeline-secret-value"}
+    )
+    assert pipeline["metadata"]["password"] == "[REDACTED]"
+    response = await client.post(
+        f"{PIPELINES_PATH}/{pipeline['id']}/runs",
+        json={
+            "external_run_id": "secret-run",
+            "status": "failed",
+            "run_metadata": {"trigger": "manual", "api_key": "run-secret-value"},
+            "tasks": [
+                {
+                    "external_task_id": "extract",
+                    "status": "failed",
+                    "error_summary": "Authorization: Bearer task-error-secret",
+                    "log_text": "token=task-log-secret",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["run_metadata"]["api_key"] == "[REDACTED]"
+    task = body["task_runs"][0]
+    assert task["error_summary"] is not None
+    assert "task-error-secret" not in task["error_summary"]
+    async with SessionLocal() as session:
+        stored = (await session.execute(select(TaskRun))).scalar_one()
+        assert stored.log_text is not None
+        assert "task-log-secret" not in stored.log_text
 
 
 async def test_ingest_run_enforces_uniqueness_and_single_active_run(client: AsyncClient) -> None:

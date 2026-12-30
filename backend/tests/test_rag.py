@@ -533,13 +533,141 @@ def test_relevance_thresholds_require_consistent_hybrid_support() -> None:
             final_rank=1,
         )
 
-    config = {"min_dense_score": 0.15, "strong_dense_score": 0.5, "min_sparse_score": 0.55}
+    config = {
+        "min_dense_score": 0.15,
+        "strong_dense_score": 0.5,
+        "min_sparse_score": 0.55,
+        "strong_sparse_score": 1.0,
+        "min_sparse_coverage": 0.0,
+    }
     assert passes_relevance_threshold(candidate(0.9, 0.2), **config)
     assert passes_relevance_threshold(candidate(0.3, 0.8), **config)
     assert not passes_relevance_threshold(candidate(0.3, 0.2), **config)
     assert not passes_relevance_threshold(candidate(0.05, 0.1), **config)
     assert passes_relevance_threshold(candidate(None, 0.8), **config)
     assert not passes_relevance_threshold(candidate(None, 0.2), **config)
+
+
+def test_sparse_coverage_gate_preserves_identifier_and_natural_language_matches() -> None:
+    from app.rag.retrieval.hybrid import passes_relevance_threshold
+    from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
+
+    chunk = KnowledgeChunk(
+        id=uuid.uuid4(),
+        organization_id=uuid.uuid4(),
+        document_id=uuid.uuid4(),
+        document_version=1,
+        source_type="runbook",
+        source_reference="doc://coverage",
+        title="Coverage",
+        sequence=0,
+        content="coverage content",
+        content_kind="prose",
+        content_hash="coverage",
+        created_at=datetime.now(UTC),
+    )
+    config = {
+        "min_dense_score": 0.15,
+        "strong_dense_score": 0.5,
+        "min_sparse_score": 0.10,
+        "strong_sparse_score": 1.0,
+        "min_sparse_coverage": 0.30,
+    }
+
+    def sparse(score: float, coverage: float | None) -> RetrievalCandidate:
+        return RetrievalCandidate(
+            chunk=chunk,
+            retrieval_method="sparse",
+            sparse_score=score,
+            sparse_coverage=coverage,
+            final_rank=1,
+        )
+
+    # Natural-language match: 2 of 3 query terms matched (ts_rank_cd 0.3).
+    assert passes_relevance_threshold(sparse(0.32, 0.67), **config)
+    # One matching term in a four-term query is noise despite a nonzero rank.
+    assert not passes_relevance_threshold(sparse(0.12, 0.25), **config)
+    # Exact technical identifier boost passes even for a short coverage fraction.
+    assert passes_relevance_threshold(sparse(1.1, 0.20), **config)
+    assert passes_relevance_threshold(sparse(1.0, None), **config)
+    assert not passes_relevance_threshold(sparse(0.10, 0.0), **config)
+
+
+@pytest.mark.asyncio
+async def test_sparse_retrieval_recalibrated_for_natural_language_identifiers_and_noise() -> None:
+    organization_id = uuid.uuid4()
+    other_organization_id = uuid.uuid4()
+    async with SessionLocal() as session:
+        session.add_all(
+            [
+                Organization(
+                    id=organization_id,
+                    name="RAG Sparse Calibration",
+                    slug=f"rag-cal-{organization_id.hex}",
+                ),
+                Organization(
+                    id=other_organization_id,
+                    name="RAG Sparse Other",
+                    slug=f"rag-cal-other-{other_organization_id.hex}",
+                ),
+            ]
+        )
+        await session.commit()
+        ingestion = IngestionService(KnowledgeRepository(session), config=RAGConfig())
+        await ingestion.ingest(
+            KnowledgeDocumentInput(
+                organization_id=organization_id,
+                source_type="runbook",
+                source_reference="synthetic://connection-guide",
+                title="Warehouse connection guide",
+                content=(
+                    "Connection refused indicates the warehouse listener is unavailable. "
+                    "Check the network path before rotating unrelated credentials."
+                ),
+            )
+        )
+        await ingestion.ingest(
+            KnowledgeDocumentInput(
+                organization_id=organization_id,
+                source_type="runbook",
+                source_reference="synthetic://finance-grants",
+                title="Warehouse SELECT grants",
+                content="Check role membership and grant history for permission denied errors.",
+                metadata={"pipeline_identifier": "finance_load"},
+            )
+        )
+        retrieval = RetrievalService(KnowledgeRepository(session), config=RAGConfig())
+
+        natural = await retrieval.retrieve(
+            organization_id, "connection refused latency", strategy="sparse"
+        )
+        assert natural.records
+        assert any(
+            item.source_reference == "synthetic://connection-guide" for item in natural.records
+        )
+        # The previous 0.55 floor dropped this legitimate 0.1-0.3 ts_rank_cd score.
+        assert natural.records[0].sparse_score is not None
+        assert natural.records[0].sparse_score < 0.55
+
+        identifier = await retrieval.retrieve(organization_id, "finance_load", strategy="sparse")
+        assert identifier.records
+        assert identifier.records[0].source_reference == "synthetic://finance-grants"
+        assert identifier.records[0].sparse_score is not None
+        assert identifier.records[0].sparse_score >= 1.0
+
+        noise = await retrieval.retrieve(
+            organization_id, "unrelated quartet xylophone banana", strategy="sparse"
+        )
+        assert noise.records == []
+        assert noise.trace.relevance_filtered_count >= 1
+
+        no_overlap = await retrieval.retrieve(organization_id, "quantum zebra", strategy="sparse")
+        assert no_overlap.records == []
+
+        isolated = await retrieval.retrieve(
+            other_organization_id, "connection refused listener", strategy="sparse"
+        )
+        assert isolated.records == []
 
 
 @pytest.mark.asyncio

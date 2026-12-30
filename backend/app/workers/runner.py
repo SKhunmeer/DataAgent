@@ -88,7 +88,12 @@ class JobWorker:
 
         handler = self.handlers.get(job_type)
         if handler is None:
-            await self._fail(job_id, job_type, f"No handler registered for job type '{job_type}'.")
+            await self._fail(
+                job_id,
+                job_type,
+                f"No handler registered for job type '{job_type}'.",
+                retry=False,
+            )
             return True
 
         try:
@@ -173,9 +178,7 @@ class JobWorker:
                     exc_info=True,
                 )
 
-    async def _fail(
-        self, job_id: UUID, job_type: str, error: str, *, retry: bool = True
-    ) -> None:
+    async def _fail(self, job_id: UUID, job_type: str, error: str, *, retry: bool = True) -> None:
         retried: bool | None = False
         async with self._session_factory() as session:
             stored = await session.get(Job, job_id)

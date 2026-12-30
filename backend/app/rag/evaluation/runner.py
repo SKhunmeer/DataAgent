@@ -135,6 +135,8 @@ def _relevant_candidates(
             min_dense_score=config.min_dense_score,
             strong_dense_score=config.strong_dense_score,
             min_sparse_score=config.min_sparse_score,
+            strong_sparse_score=config.strong_sparse_score,
+            min_sparse_coverage=config.min_sparse_coverage,
             dense_only_min=dense_only_min,
         )
     ]
@@ -301,6 +303,8 @@ async def evaluate_dataset(
             "min_dense_score": config.min_dense_score,
             "strong_dense_score": config.strong_dense_score,
             "min_sparse_score": config.min_sparse_score,
+            "strong_sparse_score": config.strong_sparse_score,
+            "min_sparse_coverage": config.min_sparse_coverage,
             "metadata_identifier_boost": True,
             "tenant_filter_before_retrieval": True,
         },
@@ -495,6 +499,8 @@ async def evaluate_postgres_dataset(
                 "min_dense_score": config.min_dense_score,
                 "strong_dense_score": config.strong_dense_score,
                 "min_sparse_score": config.min_sparse_score,
+                "strong_sparse_score": config.strong_sparse_score,
+                "min_sparse_coverage": config.min_sparse_coverage,
                 "metadata_identifier_boost": True,
             },
             query_count=len(dataset.queries),

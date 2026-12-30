@@ -118,21 +118,23 @@ class RetrievalService:
         if strategy in {"sparse", "hybrid", "hybrid_reranked", "mmr"}:
             sparse_started = time.perf_counter()
             merged_sparse: dict[UUID, tuple[KnowledgeChunk, float]] = {}
+            sparse_coverage: dict[UUID, float] = {}
             try:
                 for variant in transformed.variants:
-                    found = await self.repository.sparse_candidates(
+                    found = await self.repository.sparse_candidates_scored(
                         organization_id,
                         query=variant,
                         filters=safe_filters,
                         limit=self.config.sparse_candidate_limit,
                     )
-                    for rank, (chunk, score) in enumerate(found, start=1):
+                    for rank, (chunk, score, coverage) in enumerate(found, start=1):
                         prior = merged_sparse.get(chunk.id)
                         fused = score + self.config.sparse_weight / (
                             self.config.hybrid_rrf_k + rank
                         )
                         if prior is None or fused > prior[1]:
                             merged_sparse[chunk.id] = (chunk, fused)
+                            sparse_coverage[chunk.id] = coverage
                 ordered = sorted(
                     merged_sparse.values(), key=lambda item: (-item[1], str(item[0].id))
                 )[: self.config.sparse_candidate_limit]
@@ -142,6 +144,7 @@ class RetrievalService:
                         retrieval_method="sparse",
                         sparse_rank=rank,
                         sparse_score=score,
+                        sparse_coverage=sparse_coverage.get(chunk.id),
                         final_rank=rank,
                     )
                     for rank, (chunk, score) in enumerate(ordered, start=1)
@@ -183,6 +186,8 @@ class RetrievalService:
                 min_dense_score=self.config.min_dense_score,
                 strong_dense_score=self.config.strong_dense_score,
                 min_sparse_score=self.config.min_sparse_score,
+                strong_sparse_score=self.config.strong_sparse_score,
+                min_sparse_coverage=self.config.min_sparse_coverage,
                 dense_only_min=strategy == "dense",
             )
         ]
@@ -324,9 +329,7 @@ class RetrievalService:
             if estimated_tokens > remaining:
                 if remaining <= 0:
                     break
-                content = clamp_text_to_tokens(
-                    content, remaining, self.config.tokenizer_model
-                )
+                content = clamp_text_to_tokens(content, remaining, self.config.tokenizer_model)
                 if not content.strip():
                     break
                 estimated_tokens = estimate_tokens(content, self.config.tokenizer_model)

@@ -229,6 +229,7 @@ class RetrievalCandidate(RAGModel):
     sparse_rank: int | None = None
     dense_score: float | None = None
     sparse_score: float | None = None
+    sparse_coverage: float | None = Field(default=None, ge=0, le=1)
     reranker_score: float | None = None
     fusion_score: float | None = None
     final_rank: int = Field(ge=1)

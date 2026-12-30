@@ -32,9 +32,7 @@ async def test_database_deduplication_constraints(client: AsyncClient) -> None:
     await register(client, "owner@example.com", "Acme Data")
     pipeline = await create_pipeline(client)
     run = await ingest_failed_run(client, pipeline["id"])
-    org_id = (
-        await client.get("/api/v1/auth/me")
-    ).json()["organization"]["id"]
+    org_id = (await client.get("/api/v1/auth/me")).json()["organization"]["id"]
     failed_task = next(t for t in run["task_runs"] if t["status"] == "failed")
 
     def make_incident(task_id: str | None) -> Incident:
@@ -176,9 +174,7 @@ async def test_service_create_audit_is_transactional_on_conflict(
 
     async with SessionLocal() as session:
         logs = (
-            await session.execute(
-                select(AuditLog).where(AuditLog.incident_id == first.id)
-            )
+            await session.execute(select(AuditLog).where(AuditLog.incident_id == first.id))
         ).scalars()
         assert len(list(logs)) == 1
 

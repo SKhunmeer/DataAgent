@@ -3,7 +3,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
@@ -63,16 +62,36 @@ def create_app() -> FastAPI:
     async def _handle_validation_error(
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
+        # Never echo submitted values (for example passwords or tokens) back to clients.
+        errors = [
+            {
+                "type": error.get("type", "validation_error"),
+                "loc": list(error.get("loc", ())),
+                "msg": error.get("msg", "Invalid value."),
+            }
+            for error in exc.errors()
+        ]
         return _error_response(
             422,
             "validation_error",
             "Request validation failed.",
-            {"errors": jsonable_encoder(exc.errors())},
+            {"errors": errors},
         )
 
     @app.middleware("http")
     async def _record_metrics(request: Request, call_next):  # type: ignore[no-untyped-def]
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            route = request.scope.get("route")
+            path = getattr(route, "path", "unmatched")
+            metrics.incr(
+                "datasentinel_http_requests_total",
+                method=request.method,
+                path=path,
+                status="500",
+            )
+            raise
         route = request.scope.get("route")
         path = getattr(route, "path", "unmatched")
         metrics.incr(

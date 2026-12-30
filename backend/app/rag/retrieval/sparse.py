@@ -42,11 +42,32 @@ def lexical_score(
     return overlap / len(distinct) + exact / (2 * len(distinct)) + phrase
 
 
+def lexical_coverage(
+    query: str,
+    content: str,
+    title: str = "",
+    *,
+    metadata: dict[str, object] | None = None,
+) -> float:
+    query_tokens = {item.casefold() for item in _TOKEN.findall(query)}
+    if not query_tokens:
+        return 0.0
+    metadata_text = " ".join(_metadata_identifier_values(metadata))
+    content_tokens = {
+        item.casefold() for item in _TOKEN.findall(f"{title} {content} {metadata_text}")
+    }
+    return len(query_tokens & content_tokens) / len(query_tokens)
+
+
 def sparse_rank(
     chunks: list[KnowledgeChunk], query: str, *, top_k: int
 ) -> list[RetrievalCandidate]:
     ranked = [
-        (chunk, lexical_score(query, chunk.content, chunk.title, metadata=chunk.metadata))
+        (
+            chunk,
+            lexical_score(query, chunk.content, chunk.title, metadata=chunk.metadata),
+            lexical_coverage(query, chunk.content, chunk.title, metadata=chunk.metadata),
+        )
         for chunk in chunks
     ]
     ranked = [item for item in ranked if item[1] > 0]
@@ -57,7 +78,8 @@ def sparse_rank(
             retrieval_method="sparse",
             sparse_rank=rank,
             sparse_score=score,
+            sparse_coverage=coverage,
             final_rank=rank,
         )
-        for rank, (chunk, score) in enumerate(ranked[:top_k], start=1)
+        for rank, (chunk, score, coverage) in enumerate(ranked[:top_k], start=1)
     ]

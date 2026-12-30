@@ -11,8 +11,10 @@ def _encoding(model: str | None):
         import tiktoken
 
         try:
-            return tiktoken.encoding_for_model(model) if model else tiktoken.get_encoding(
-                "cl100k_base"
+            return (
+                tiktoken.encoding_for_model(model)
+                if model
+                else tiktoken.get_encoding("cl100k_base")
             )
         except KeyError:
             return tiktoken.get_encoding("cl100k_base")

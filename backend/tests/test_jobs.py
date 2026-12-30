@@ -140,6 +140,28 @@ async def test_worker_runs_handler_and_handles_failures() -> None:
         assert "No handler registered" in (unknown_job.last_error or "")
 
 
+async def test_unknown_handler_and_invalid_job_payload_fail_without_retrying() -> None:
+    from app.workers.handlers.incidents import PIPELINE_FAILURE_EVENT_JOB
+
+    organization_id = await _make_organization()
+    worker = build_worker(worker_id="test-worker")
+    unknown_id = await _create_job(organization_id, "test_unknown", max_attempts=3)
+    invalid_id = await _create_job(
+        organization_id,
+        PIPELINE_FAILURE_EVENT_JOB,
+        payload={"pipeline_run_id": "not-a-uuid"},
+        max_attempts=3,
+    )
+    assert await worker.process_next() is True
+    assert await worker.process_next() is True
+    assert await worker.process_next() is False
+    unknown = await _load_job(unknown_id)
+    assert unknown.status == "failed" and unknown.attempts == 1
+    invalid = await _load_job(invalid_id)
+    assert invalid.status == "failed" and invalid.attempts == 1
+    assert "invalid pipeline_run_id" in (invalid.last_error or "")
+
+
 async def test_metrics_endpoint_exposes_request_and_job_counters(client: AsyncClient) -> None:
     health = await client.get("/health")
     assert health.status_code == 200

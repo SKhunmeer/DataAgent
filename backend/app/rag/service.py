@@ -53,6 +53,8 @@ def rag_config_from_settings(settings: Settings) -> RAGConfig:
         min_dense_score=settings.rag_min_dense_score,
         strong_dense_score=settings.rag_strong_dense_score,
         min_sparse_score=settings.rag_min_sparse_score,
+        strong_sparse_score=settings.rag_strong_sparse_score,
+        min_sparse_coverage=settings.rag_min_sparse_coverage,
         mmr_lambda=settings.rag_mmr_lambda,
         duplicate_similarity_threshold=settings.rag_duplicate_similarity_threshold,
         reranker_enabled=settings.rag_reranker_enabled,

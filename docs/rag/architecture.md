@@ -41,7 +41,10 @@ is never represented as direct proof about the current run.
 ## Storage and indexing decision
 
 The configured PostgreSQL instance was checked and did not have the `vector`
-extension installed. Vectors are therefore stored as JSONB. Exact cosine
+extension installed. `RAG_VECTOR_BACKEND` accepts `auto|jsonb|pgvector` as a
+reserved setting, but only the JSONB scan implementation exists today; setting
+`pgvector` does not change the query path and is not a supported backend yet.
+Vectors are therefore stored as JSONB. Exact cosine
 ranking uses tenant-filtered, keyset-paged batches and retains only the best
 candidates in application memory. Memory use is bounded by the batch size and
 candidate count, but CPU and database I/O remain O(N); this fallback is safer
@@ -63,13 +66,20 @@ reciprocal rank fusion when an embedder is configured; tied fusion ranks prefer
 stronger sparse evidence, then dense evidence, then a stable chunk ID.
 
 Every strategy applies configurable relevance floors (`RAG_MIN_DENSE_SCORE`,
-`RAG_STRONG_DENSE_SCORE`, `RAG_MIN_SPARSE_SCORE`). A hybrid candidate must have
-both signals above their floor or a strong dense score; single-signal candidates
-must meet the signal floor (dense-only queries use the dense floor, hybrid
-dense-only candidates require the strong dense floor). Candidates below the
-floors are dropped before reranking/MMR, and the trace reports
-`relevance_filtered_count`. The defaults are calibrated against the deterministic
-fixture embedder and must be recalibrated for a live embedding model.
+`RAG_STRONG_DENSE_SCORE`, `RAG_MIN_SPARSE_SCORE`, `RAG_STRONG_SPARSE_SCORE`,
+`RAG_MIN_SPARSE_COVERAGE`). A hybrid candidate must have both signals above
+their floor or a strong dense score; single-signal candidates must meet the
+signal floor (dense-only queries use the dense floor, hybrid dense-only
+candidates require the strong dense floor). Candidates below the floors are
+dropped before reranking/MMR, and the trace reports `relevance_filtered_count`.
+PostgreSQL `ts_rank_cd` with the `simple` configuration gives about `0.1` per
+matched query term, so the sparse floor defaults to `0.10`. Exact technical
+identifier boosts add `1.0` per matched identifier and pass at
+`strong_sparse_score` (`1.0`). Because a single common word overlap also scores
+`0.10`, ordinary natural-language matches must also cover at least
+`min_sparse_coverage` (`0.30`) of the non-stopword query terms. The dense
+defaults are calibrated against the deterministic fixture embedder and must be
+recalibrated for a live embedding model.
 
 Reranking is optional and requires an explicitly configured compatible endpoint.
 MMR is available to evaluation and service callers to reduce near-duplicates

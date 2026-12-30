@@ -82,6 +82,20 @@ async def test_register_validation_error_shape(client: AsyncClient) -> None:
     body = response.json()
     assert body["error"]["code"] == "validation_error"
     assert body["error"]["details"]["errors"]
+    assert "not-an-email" not in response.text
+
+
+async def test_validation_errors_do_not_echo_password_values(client: AsyncClient) -> None:
+    secret = "private-password-value-shorter"
+    response = await client.post(
+        "/api/v1/auth/register",
+        json={**REGISTER_PAYLOAD, "password": secret[:10], "email": "private-email-value"},
+    )
+    assert response.status_code == 422
+    assert secret[:10] not in response.text
+    assert "private-email-value" not in response.text
+    for item in response.json()["error"]["details"]["errors"]:
+        assert set(item) == {"type", "loc", "msg"}
 
 
 async def test_login_success_and_me(client: AsyncClient) -> None:

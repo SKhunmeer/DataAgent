@@ -12,6 +12,7 @@ from app.schemas.pipeline import (
     PipelineCreateRequest,
     PipelineRunCreateRequest,
 )
+from app.security.redaction import bounded_json, redact_text
 from app.services import jobs as job_service
 from app.services.incidents import FAILED_RUN_STATUSES
 from app.services.task_graph import topological_order, validate_task_definitions
@@ -76,7 +77,7 @@ async def create_pipeline(
         external_dag_id=payload.external_dag_id,
         external_connection_ref=payload.external_connection_ref,
         warehouse_type=payload.warehouse_type,
-        metadata_=payload.metadata,
+        metadata_=bounded_json(payload.metadata),
     )
     session.add(pipeline)
     await session.flush()
@@ -176,7 +177,7 @@ async def ingest_run(
         run.started_at = payload.started_at
     if payload.ended_at is not None:
         run.ended_at = payload.ended_at
-    run.run_metadata = payload.run_metadata
+    run.run_metadata = bounded_json(payload.run_metadata)
     session.add(run)
     await session.flush()
 
@@ -219,9 +220,11 @@ async def ingest_run(
         if item.ended_at is not None:
             task_run.ended_at = item.ended_at
         if log_text is not None:
-            task_run.log_text = log_text
+            task_run.log_text = redact_text(log_text, 1_000_000)
             task_run.log_size_bytes = len(log_text.encode())
-        task_run.error_summary = item.error_summary
+        task_run.error_summary = (
+            redact_text(item.error_summary, 4_000) if item.error_summary is not None else None
+        )
         touched.append(task_run)
     failure_job_id = await _schedule_failure_event_job(session, organization_id, run)
     try:

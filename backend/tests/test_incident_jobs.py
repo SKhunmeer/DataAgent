@@ -29,8 +29,7 @@ async def _run_job(worker_id: str = "incident-worker") -> None:
 async def _make_queued_jobs_due() -> None:
     async with SessionLocal() as session:
         await session.execute(
-            text("UPDATE jobs SET run_after = now() - interval '1 minute' "
-                 "WHERE status = 'queued'")
+            text("UPDATE jobs SET run_after = now() - interval '1 minute' WHERE status = 'queued'")
         )
         await session.commit()
 
@@ -83,9 +82,7 @@ async def test_pipeline_failure_creates_incident_and_evidence_automatically(
     # The failure update enqueued a durable job in the same transaction.
     async with SessionLocal() as session:
         jobs = (
-            await session.execute(
-                select(Job).where(Job.job_type == PIPELINE_FAILURE_EVENT_JOB)
-            )
+            await session.execute(select(Job).where(Job.job_type == PIPELINE_FAILURE_EVENT_JOB))
         ).scalars()
         queued = list(jobs)
     assert len(queued) == 1

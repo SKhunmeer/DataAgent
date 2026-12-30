@@ -86,6 +86,13 @@ async def test_create_list_get_update_and_audit(client: AsyncClient) -> None:
     assert patched.json()["title"] == "Updated title"
     assert patched.json()["severity"] == "critical"
 
+    for bad_title in (None, "   "):
+        invalid = await client.patch(
+            f"{INCIDENTS_PATH}/{incident['id']}", json={"title": bad_title}
+        )
+        assert invalid.status_code == 422
+        assert invalid.json()["error"]["code"] == "invalid_update"
+
     async with SessionLocal() as session:
         logs = (
             await session.execute(
@@ -191,9 +198,7 @@ async def test_list_filters_pagination_and_validation(client: AsyncClient) -> No
 
     past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    ranged = await client.get(
-        INCIDENTS_PATH, params={"created_from": past, "created_to": future}
-    )
+    ranged = await client.get(INCIDENTS_PATH, params={"created_from": past, "created_to": future})
     assert ranged.json()["total"] == 3
 
     assert (await client.get(INCIDENTS_PATH, params={"status": "invalid"})).status_code == 422
@@ -205,9 +210,7 @@ async def test_list_filters_pagination_and_validation(client: AsyncClient) -> No
 async def test_evidence_attach_list_redaction_and_idempotency(client: AsyncClient) -> None:
     await register(client, "owner@example.com", "Acme Data")
     pipeline = await create_pipeline(client)
-    incident = (
-        await client.post(INCIDENTS_PATH, json=await _incident_payload(pipeline))
-    ).json()
+    incident = (await client.post(INCIDENTS_PATH, json=await _incident_payload(pipeline))).json()
     path = f"{INCIDENTS_PATH}/{incident['id']}/evidence"
 
     evidence_payload = {
@@ -315,9 +318,7 @@ async def test_non_admin_roles_are_read_only(client_factory, role: str) -> None:
     assert (await other.get(f"{INCIDENTS_PATH}/{incident['id']}")).status_code == 200
     denied_create = await other.post(INCIDENTS_PATH, json=await _incident_payload(pipeline))
     assert denied_create.status_code == 403
-    denied_patch = await other.patch(
-        f"{INCIDENTS_PATH}/{incident['id']}", json={"title": "x"}
-    )
+    denied_patch = await other.patch(f"{INCIDENTS_PATH}/{incident['id']}", json={"title": "x"})
     assert denied_patch.status_code == 403
     assert (
         await other.post(

@@ -369,6 +369,12 @@ async def update_incident(
         if field == "metadata":
             incident.metadata_ = bounded_json(value or {})
         elif field == "title":
+            if value is None or not value.strip():
+                raise AppError(
+                    "Title cannot be null or blank.",
+                    code="invalid_update",
+                    status_code=422,
+                )
             incident.title = redact_text(value.strip(), MAX_TITLE_LENGTH)
         elif field == "external_ref" and value is not None:
             incident.external_ref = redact_text(value, 200)

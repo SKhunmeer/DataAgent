@@ -23,7 +23,9 @@ class RAGConfig(BaseModel):
     sparse_weight: float = Field(default=1, ge=0, le=10)
     min_dense_score: float = Field(default=0.15, ge=0, le=1)
     strong_dense_score: float = Field(default=0.50, ge=0, le=1)
-    min_sparse_score: float = Field(default=0.55, ge=0, le=100)
+    min_sparse_score: float = Field(default=0.10, ge=0, le=100)
+    strong_sparse_score: float = Field(default=1.0, ge=0, le=100)
+    min_sparse_coverage: float = Field(default=0.30, ge=0, le=1)
     reranker_enabled: bool = False
     reranker_url: str = ""
     reranker_api_key: str = ""
