@@ -77,7 +77,7 @@ Rules:
 Requests and jobs:
 - Command endpoints (create incident, start investigation, request approval, approve fix, run recovery) write state and enqueue a job.
 - Read endpoints return plain JSON from PostgreSQL.
-- A job has an ID, type, payload, status, attempts, and timestamps. Status is stored in PostgreSQL. Redis holds the active queue and a lease lock.
+- A job has an ID, type, payload, status, attempts, and timestamps. Status and lease ownership (`locked_by`, `locked_at`) are stored in PostgreSQL. Redis holds wake-up signals only.
 
 ## 4. PostgreSQL data storage
 
@@ -97,8 +97,8 @@ Redis is for coordination and speed. It is never the system of record.
 
 | Use | Design |
 | --- | --- |
-| Background job queue | A list or stream of job IDs. A worker pops a job, sets a lease key with a TTL, and extends it with heartbeats. |
-| Job lease / lock | `lock:job:{id}` with TTL prevents two workers from running the same job. |
+| Background job wake-up | A list of job IDs. Workers block on BLPOP for prompt wake-up, but the PostgreSQL `jobs` table is authoritative and DB polling recovers jobs during Redis outages. |
+| Job lease / lock | Stored in PostgreSQL (`locked_by`, `locked_at`), not Redis. Claiming uses `FOR UPDATE SKIP LOCKED` and heartbeats extend `locked_at`. |
 | Investigation state lock | `lock:incident:{id}` stops two investigations on the same incident. |
 | Cache | Short TTL cache for Airflow metadata (DAG list, run status) and dashboard summaries. |
 | Rate limiting | Per-organization request limits on expensive endpoints (investigation start, sandbox validation). |
@@ -109,7 +109,8 @@ If Redis restarts, no durable data is lost. Jobs are recovered from PostgreSQL b
 ## 6. Frontend communication with FastAPI
 
 - The Next.js app calls the backend through a thin server-side proxy route. This keeps the session cookie same-origin and hides backend URLs from the browser.
-- Authentication: session cookie with `HttpOnly`, `Secure` in production, and `SameSite=Lax`. State-changing requests carrying `Origin` or `Referer` must match the request host; no separate CSRF token is issued.
+- Authentication: session cookie with `HttpOnly`, `Secure` in production, and `SameSite=Lax`. State-changing requests carrying `Origin` or `Referer` must match the effective `Host` (hostname and effective port); no separate CSRF token is issued. Requests without either header remain accepted for CLI/API clients.
+- Proxy assumption: the TLS-terminating reverse proxy must overwrite `Host` with the public hostname before forwarding. Forwarded headers such as `X-Forwarded-Host` are ignored by the origin check. If a proxy passes through an attacker-chosen `Host`, the origin comparison can be satisfied by the attacker; misconfigured proxies are therefore unsafe.
 - API style: JSON over REST, versioned under `/api/v1/`.
 - Long-running actions return `202 Accepted` with a job ID. The UI polls a job or incident status endpoint every few seconds. Live push (SSE) is a later option.
 - Errors use one JSON shape: `{ "error": { "code": "...", "message": "...", "details": {...} } }`.
@@ -188,7 +189,7 @@ Local development (Docker Compose):
 
 Single-host production for the MVP:
 - One small VM or container host.
-- Reverse proxy (Caddy or Nginx) with TLS.
+- Reverse proxy (Caddy or Nginx) with TLS, configured to set the public `Host` header.
 - `frontend`, `backend`, `postgres`, `redis` containers.
 - Managed PostgreSQL is preferred in production if the host runs the sandbox and app together.
 - Sandbox containers run on a dedicated Docker network with no route to production services.
@@ -201,6 +202,8 @@ Not used in the MVP: Kubernetes, service mesh, separate worker clusters, multipl
 - **Prometheus:** request latency and count, job queue depth, job failures, LLM latency and token counts, sandbox run duration, recovery outcomes.
 - **LangSmith:** traces of graph steps and LLM prompts and outputs. Used for debugging and evaluation.
 - **Structured logs:** JSON logs with request ID, job ID, incident ID, and organization ID. No secrets or raw PII in logs.
+- **In-process counters (`/metrics`):** `datasentinel_jobs_processed_total{job_type,outcome}` counts completed job attempts; `datasentinel_job_duration_seconds_total{job_type,outcome}` accumulates elapsed execution seconds (not a job count). `outcome` is drawn from a fixed set; `job_type` comes from internal constants, and the registry sanitizes/bounds all label values and caps series. Metric recording is fail-safe and never interrupts job processing.
+- **CI schema check:** GitHub Actions runs migrations against a disposable PostgreSQL service and then `alembic check` to fail on model/migration drift.
 
 ## 11. Security and safety boundaries
 

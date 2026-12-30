@@ -28,40 +28,40 @@ def _error_response(
 
 
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+# Scheme is intentionally not compared because TLS is terminated by an upstream proxy.
+_DEFAULT_PORTS = frozenset({80, 443})
 
 
-def _host_and_port(value: str, *, default_port: int) -> tuple[str, int | None] | None:
-    try:
-        parsed = urlsplit(value)
-        if not parsed.hostname:
-            return None
-        port = parsed.port
-        if port is None or port == default_port:
-            return parsed.hostname.casefold(), None
-        return parsed.hostname.casefold(), port
-    except ValueError:
+def _normalized_host_and_port(
+    hostname: str | None, port: int | None
+) -> tuple[str, int | None] | None:
+    if not hostname:
         return None
+    return hostname.casefold(), (None if port is None or port in _DEFAULT_PORTS else port)
 
 
 def _request_host_and_port(request: Request) -> tuple[str, int | None] | None:
+    """Resolve the effective host/port from Host only; forwarded headers are not trusted."""
     host_header = request.headers.get("host")
     if host_header:
-        return _host_and_port(f"http://{host_header}", default_port=80)
-    host = request.url.hostname
-    if not host:
-        return None
-    return host.casefold(), request.url.port
+        try:
+            parsed = urlsplit(f"http://{host_header}")
+            return _normalized_host_and_port(parsed.hostname, parsed.port)
+        except ValueError:
+            return None
+    return _normalized_host_and_port(request.url.hostname, request.url.port)
 
 
 def _is_same_origin_header(value: str, expected: tuple[str, int | None] | None) -> bool:
     if expected is None:
         return False
-    parsed = urlsplit(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"}:
+            return False
+        return _normalized_host_and_port(parsed.hostname, parsed.port) == expected
+    except ValueError:
         return False
-    default_port = 443 if parsed.scheme == "https" else 80
-    candidate = _host_and_port(value, default_port=default_port)
-    return candidate is not None and candidate == expected
 
 
 @asynccontextmanager
@@ -125,18 +125,22 @@ def create_app() -> FastAPI:
         example from an untrusted subdomain) still include cookies. Requests without
         Origin/Referer (typical CLI/API clients) remain compatible.
         """
-        if request.method in _UNSAFE_METHODS:
-            origin = request.headers.get("origin")
-            referer = request.headers.get("referer")
-            if origin or referer:
-                expected = _request_host_and_port(request)
-                header = origin or referer
-                if not header or not _is_same_origin_header(header, expected):
-                    return _error_response(
-                        403,
-                        "csrf_rejected",
-                        "Cross-origin request rejected.",
-                    )
+        if request.method in _UNSAFE_METHODS and (
+            "origin" in request.headers or "referer" in request.headers
+        ):
+            # An explicit malformed/empty Origin is rejected, not replaced by Referer.
+            header = (
+                request.headers["origin"]
+                if "origin" in request.headers
+                else request.headers.get("referer", "")
+            )
+            expected = _request_host_and_port(request)
+            if not _is_same_origin_header(header, expected):
+                return _error_response(
+                    403,
+                    "csrf_rejected",
+                    "Cross-origin request rejected.",
+                )
         return await call_next(request)
 
     @app.middleware("http")

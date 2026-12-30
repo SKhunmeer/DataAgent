@@ -54,6 +54,8 @@ jobs:
         run: uv sync --locked
       - name: Run migrations
         run: uv run python -m alembic upgrade head
+      - name: Verify migration schema drift
+        run: uv run python -m alembic check
       - name: Run backend tests
         run: uv run python -m pytest
       - name: Lint

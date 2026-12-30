@@ -394,6 +394,7 @@ organizations 1---* jobs
 - `audit_logs` has no update or delete permission for the application role.
 - Status values use text with check constraints. Changes need a migration.
 - `jobs` enforces allowed statuses, `0 <= attempts <= max_attempts`, and lock consistency (`running` rows must have `locked_by` and `locked_at`; all other statuses must have both NULL). `memberships.role` is constrained to the four supported roles. Migration `f1a2b3c4d5e6` normalizes legacy job lock columns before adding these constraints.
+- Lease ownership is retained by `locked_by` until another worker takes over an expired `locked_at`. Heartbeats extend `locked_at` only while the row is still owned by the same `locked_by`; a heartbeat affecting zero rows signals lost ownership. Completion and failure updates are fenced by `locked_by`, so a stale worker cannot overwrite a newer owner's result. Claiming uses `FOR UPDATE SKIP LOCKED`; transient DB failures during claim, heartbeat, completion, or failure leave the job `running` for lease-based recovery.
 - Secrets are never stored in these tables. Only connection references and metadata.
 
 ## 8. Assumptions and open decisions
