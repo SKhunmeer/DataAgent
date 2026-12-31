@@ -65,8 +65,15 @@ def _default_handlers() -> dict[str, JobHandler]:
         PIPELINE_FAILURE_EVENT_JOB,
         handle_pipeline_failure_event,
     )
+    from app.workers.handlers.investigations import (
+        INVESTIGATION_JOB_TYPE,
+        handle_investigation_job,
+    )
 
-    return {PIPELINE_FAILURE_EVENT_JOB: handle_pipeline_failure_event}
+    return {
+        PIPELINE_FAILURE_EVENT_JOB: handle_pipeline_failure_event,
+        INVESTIGATION_JOB_TYPE: handle_investigation_job,
+    }
 
 
 def build_worker(

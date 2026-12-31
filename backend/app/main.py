@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -16,6 +17,8 @@ from app.config import get_settings
 from app.errors import AppError
 from app.observability.logging import configure_logging
 from app.observability.metrics import metrics
+
+logger = logging.getLogger("datasentinel.api")
 
 
 def _error_response(
@@ -96,6 +99,20 @@ def create_app() -> FastAPI:
         code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
         message = exc.detail if isinstance(exc.detail, str) else "Request failed."
         return _error_response(exc.status_code, code, message)
+
+    @app.exception_handler(Exception)
+    async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        logger.error(
+            "Unhandled request error",
+            extra={
+                "event": "http.unhandled_error",
+                "method": request.method,
+                "path": request.url.path,
+                "exception_type": type(exc).__name__,
+            },
+            exc_info=True,
+        )
+        return _error_response(500, "internal_error", "An unexpected error occurred.")
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation_error(

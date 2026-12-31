@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": ".test-dist",
+    "noEmit": false,
+    "incremental": false
+  },
+  "include": ["lib/api.ts", "lib/workflows.ts", "tests/**/*.test.ts"]
+}

@@ -41,23 +41,36 @@ DataSentinel/
 
 ## Web app
 
-The Next.js app is a working incident-investigation console. Browser calls go to
+The Next.js app is an incident-investigation console. Browser calls go to
 same-origin `/api/v1/*` routes in `frontend/app/api/[...path]/route.ts`, which
 forward cookies to `BACKEND_URL` and drop the browser `Origin` header so the
 backend's same-origin CSRF check still applies to browser writes.
 
 - Sign in or create a workspace (user, organization, owner membership).
-- Register pipelines and inspect them.
-- Create incidents, attach evidence, and run investigations.
+  Sessions are restored from `/auth/me` on page load; a `401` on a protected
+  call clears the session and shows a sign-in notice.
+- Register pipelines and inspect them (owners/admins only).
+- Create incidents, attach evidence, change incident status through the allowed
+  transitions, and start investigations (write actions are hidden for read-only
+  members; any member can start an investigation).
+- Investigations run as background jobs: the UI submits
+  `POST /incidents/{id}/investigations` (`202`), then polls
+  `GET /jobs/{job_id}` every 1.5 seconds until a terminal status (`succeeded` or
+  `failed`). It restores the latest job on incident selection from
+  `GET /incidents/{id}/investigation-job`. Repeated active requests return the
+  existing job instead of creating duplicates.
 - Read investigation results: grounding status, ranked causes, localization,
-  downstream impact, evidence claims with cited IDs, historical knowledge
-  citations, limitations and error categories.
+  downstream impact, evidence claims with cited incident evidence excerpts,
+  historical knowledge citations with source reference/version/section/location,
+  limitations and error categories. Model explanations are clearly separated
+  from verified incident evidence; unknown citation IDs are flagged.
 - Review saved investigation history per incident.
-- Ingest and list tenant knowledge documents (RAG).
+- Ingest, list and delete tenant knowledge documents (RAG) (owners/admins only).
 
-Errors from the backend envelope (`{"error": {...}}`) are shown in the UI. The
-browser never receives the session token: it is stored only in an HttpOnly
-cookie.
+Errors from the backend envelope (`{"error": {...}}`) are shown in the UI with
+clear messages for validation, auth, permission, missing, conflict, rate-limit,
+server and network/timeout failures. The browser never receives the session
+token: it is stored only in an HttpOnly cookie.
 
 ## Authentication
 
@@ -132,6 +145,28 @@ The standalone entry point `app/worker_process.py` handles SIGINT/SIGTERM,
 stops claiming new work, then exits. Redis is only a wake-up signal; if Redis is
 unavailable the worker falls back to PostgreSQL polling.
 
+### Incidents and investigation jobs
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/v1/incidents` | List organization incidents (`limit`, `offset`). |
+| `POST` | `/api/v1/incidents` | Create an incident for a pipeline (owners/admins). |
+| `GET` | `/api/v1/incidents/{incident_id}` | Return an incident with its evidence. |
+| `POST` | `/api/v1/incidents/{incident_id}/evidence` | Attach evidence (owners/admins). |
+| `POST` | `/api/v1/incidents/{incident_id}/status` | Apply an allowed lifecycle transition (owners/admins). |
+| `POST` | `/api/v1/incidents/{incident_id}/investigations` | Queue an investigation job; returns `202` `JobOut`. Active duplicate requests return the existing job. |
+| `GET` | `/api/v1/incidents/{incident_id}/investigation-job` | Return the latest investigation job for the incident, or `null`. |
+| `GET` | `/api/v1/incidents/{incident_id}/investigations` | Return saved investigation results, newest first. |
+| `GET` | `/api/v1/jobs/{job_id}` | Return a tenant-scoped background job status. |
+| `POST` | `/api/v1/incidents/{incident_id}/investigate` | Synchronous investigation endpoint kept for backwards compatibility; the web UI uses the job endpoint. |
+
+`JobOut` exposes only safe fields: id, type, status (`queued`, `running`,
+`succeeded`, `failed`), incident_id, attempts/max_attempts, last_error, run_after
+and timestamps. Job payloads stay internal. The investigation handler persists the
+structured result, audits completion, and treats a failed investigation result as
+a permanent failure so the worker does not retry it. An abstention is a successful
+job with `abstained=true`. Cancellation is not a supported job state.
+
 ## Metrics
 
 `GET /metrics` returns Prometheus text with in-process counters:
@@ -203,10 +238,15 @@ cd backend
 uv run python -m pytest -q
 uv run ruff check app tests alembic
 uv run ruff format --check .
-cd ../frontend && npm run lint && npx tsc --noEmit && npm run build
+cd ../frontend && npm test && npm run lint && npx tsc --noEmit && npm run build
 ```
 
 The backend tests create a fresh `<database>_test` database, run all Alembic
 migrations against it, and drop it after the run. The PostgreSQL server from
 `compose.yaml` must be running. LLM calls are mocked; no paid API key is needed
-for the default test suite.
+for the default test suite. Frontend tests compile `lib/api.ts` and
+`lib/workflows.ts` with `tsc -p tsconfig.test.json` and run them with Node's
+built-in test runner; no extra packages are required.
+
+See [docs/integration-audit.md](docs/integration-audit.md) for the frontend–backend
+endpoint inventory, fixed integration defects and remaining gaps.

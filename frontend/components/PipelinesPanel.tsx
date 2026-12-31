@@ -5,13 +5,14 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { apiFetch, errorMessage } from "@/lib/api";
 import type { PipelineOut } from "@/lib/types";
 
-export function PipelinesPanel() {
+export function PipelinesPanel({ canWrite }: { canWrite: boolean }) {
   const [pipelines, setPipelines] = useState<PipelineOut[]>([]);
   const [name, setName] = useState("");
   const [dagId, setDagId] = useState("");
   const [connectionRef, setConnectionRef] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -25,7 +26,8 @@ export function PipelinesPanel() {
   useEffect(() => {
     apiFetch<PipelineOut[]>("/pipelines")
       .then(setPipelines)
-      .catch((caught) => setError(errorMessage(caught)));
+      .catch((caught) => setError(errorMessage(caught)))
+      .finally(() => setLoading(false));
   }, []);
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -58,6 +60,12 @@ export function PipelinesPanel() {
     <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
         <h2 className="text-lg font-semibold text-zinc-900">Register a pipeline</h2>
+        {!canWrite ? (
+          <p className="mt-2 text-sm text-zinc-600">
+            Only workspace owners and admins can register pipelines.
+          </p>
+        ) : (
+          <>
         <p className="mt-1 text-sm text-zinc-600">
           Incidents belong to a pipeline. Register one before creating an incident.
         </p>
@@ -108,11 +116,19 @@ export function PipelinesPanel() {
             {busy ? "Saving..." : "Register pipeline"}
           </button>
         </form>
+          </>
+        )}
       </section>
 
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
         <h2 className="text-lg font-semibold text-zinc-900">Pipelines</h2>
-        {pipelines.length === 0 ? (
+        {loading ? (
+          <p className="mt-3 text-sm text-zinc-600">Loading pipelines...</p>
+        ) : error && pipelines.length === 0 ? (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            {error}
+          </p>
+        ) : pipelines.length === 0 ? (
           <p className="mt-3 text-sm text-zinc-600">No pipelines registered yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-zinc-100">

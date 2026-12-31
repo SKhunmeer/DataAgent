@@ -21,7 +21,7 @@ const SOURCE_TYPES = [
   "historical_resolution",
 ];
 
-export function KnowledgePanel() {
+export function KnowledgePanel({ canWrite }: { canWrite: boolean }) {
   const [documents, setDocuments] = useState<KnowledgeDocumentSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [sourceType, setSourceType] = useState("runbook");
@@ -30,7 +30,9 @@ export function KnowledgePanel() {
   const [content, setContent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -48,8 +50,26 @@ export function KnowledgePanel() {
         setDocuments(page.items);
         setTotal(page.total);
       })
-      .catch((caught) => setError(errorMessage(caught)));
+      .catch((caught) => setError(errorMessage(caught)))
+      .finally(() => setLoading(false));
   }, []);
+
+  async function handleDelete(document: KnowledgeDocumentSummary) {
+    if (!canWrite) return;
+    if (!window.confirm(`Delete "${document.title}" and its indexed chunks?`)) return;
+    setDeletingId(document.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/knowledge-documents/${document.id}`, { method: "DELETE" });
+      setNotice(`Deleted "${document.title}".`);
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,6 +109,12 @@ export function KnowledgePanel() {
     <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
         <h2 className="text-lg font-semibold text-zinc-900">Add knowledge</h2>
+        {!canWrite ? (
+          <p className="mt-2 text-sm text-zinc-600">
+            Only workspace owners and admins can add or delete knowledge documents.
+          </p>
+        ) : (
+          <>
         <p className="mt-1 text-sm text-zinc-600">
           Historical runbooks, schemas and guides used as optional context during
           investigations. Text is normalized and credentials are redacted.
@@ -155,6 +181,8 @@ export function KnowledgePanel() {
             {busy ? "Ingesting..." : "Ingest document"}
           </button>
         </form>
+          </>
+        )}
       </section>
 
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
@@ -162,7 +190,13 @@ export function KnowledgePanel() {
           Knowledge documents{" "}
           <span className="text-sm font-normal text-zinc-500">({total})</span>
         </h2>
-        {documents.length === 0 ? (
+        {loading ? (
+          <p className="mt-3 text-sm text-zinc-600">Loading knowledge documents...</p>
+        ) : error && documents.length === 0 ? (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            {error}
+          </p>
+        ) : documents.length === 0 ? (
           <p className="mt-3 text-sm text-zinc-600">No knowledge documents yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-zinc-100">
@@ -179,6 +213,16 @@ export function KnowledgePanel() {
                   >
                     {document.status}
                   </span>
+                  {canWrite ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(document)}
+                      disabled={deletingId === document.id}
+                      className="ml-auto rounded border border-zinc-300 px-2 py-0.5 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
+                    >
+                      {deletingId === document.id ? "Deleting..." : "Delete"}
+                    </button>
+                  ) : null}
                 </div>
                 <p className="mt-1 text-xs text-zinc-500">
                   {document.source_type} · v{document.version} · {document.chunk_count} chunks ·{" "}

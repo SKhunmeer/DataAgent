@@ -22,11 +22,14 @@ from app.schemas.incidents import (
     IncidentUpdateRequest,
 )
 from app.schemas.investigation import InvestigationContext
+from app.schemas.jobs import JobOut
 from app.security.rate_limit import enforce_rate_limit, investigation_slot
 from app.services import incidents as incident_service
 from app.services import investigations as investigation_service
+from app.services import jobs as job_service
 from app.services.auth import SessionContext
 from app.services.investigation_context import build_investigation_context
+from app.workers.queue import enqueue_job_safely
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
@@ -219,6 +222,63 @@ async def investigate_incident(
     )
     await session.commit()
     return result
+
+
+@router.post(
+    "/{incident_id}/investigations",
+    response_model=JobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def start_investigation(
+    incident_id: UUID,
+    request: Request,
+    context: CurrentContext,
+    session: SessionDep,
+) -> JobOut:
+    """Queue a background investigation. Repeated active requests return the same job."""
+    organization_id = context.organization.id
+    actor_id = context.user.id
+    settings = get_settings()
+    await enforce_rate_limit(
+        request,
+        scope="investigation",
+        limit=settings.investigation_rate_limit_requests,
+        window_seconds=settings.investigation_rate_limit_window_seconds,
+        subject=f"{organization_id}:{actor_id}",
+    )
+    await incident_service.get_incident(session, organization_id, incident_id)
+    job, created = await job_service.create_investigation_job(
+        session,
+        organization_id=organization_id,
+        incident_id=incident_id,
+        actor_id=actor_id,
+        actor_role=context.membership.role,
+    )
+    if created:
+        await incident_service.record_audit(
+            session,
+            organization_id,
+            action="investigation.ai.queued",
+            entity_type="incident",
+            entity_id=incident_id,
+            incident_id=incident_id,
+            actor_id=actor_id,
+            payload={"job_id": str(job.id)},
+        )
+        await session.commit()
+        await enqueue_job_safely(job.id)
+    return JobOut.from_model(job)
+
+
+@router.get("/{incident_id}/investigation-job", response_model=JobOut | None)
+async def latest_investigation_job(
+    incident_id: UUID,
+    context: CurrentContext,
+    session: SessionDep,
+) -> JobOut | None:
+    await incident_service.get_incident(session, context.organization.id, incident_id)
+    job = await job_service.latest_investigation_job(session, context.organization.id, incident_id)
+    return JobOut.from_model(job) if job is not None else None
 
 
 @router.get(

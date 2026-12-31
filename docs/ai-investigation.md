@@ -7,12 +7,26 @@ recovery.
 
 ## Request boundary
 
-`POST /api/v1/incidents/{incident_id}/investigate` requires an authenticated organization
-member. It uses the existing tenant-scoped investigation-context builder, which returns 404
-for an incident outside the caller's organization. The engine receives only that already
-authorized `InvestigationContext`; it has no database session, tenant query, or tools. The
-endpoint appends an audit event with execution status and safe identifiers, without logging
-context or evidence content. Verified results are persisted tenant-scoped and returned.
+The web UI uses the background job API. `POST /api/v1/incidents/{incident_id}/investigations`
+returns `202` with a safe `JobOut` (`status=queued`), commits the job before signaling the
+worker, and audits `investigation.ai.queued`. Repeated requests while an investigation job for
+the same incident is queued or running return the existing job. Clients read
+`GET /api/v1/jobs/{job_id}` for status and `GET /api/v1/incidents/{incident_id}/investigation-job`
+for the latest job. The handler in `backend/app/workers/handlers/investigations.py` persists
+the structured result and audits `investigation.ai.completed`; a failed result is stored and
+fails the job permanently (no retries), while an abstention is a successful job with
+`abstained=true`. Job status values are `queued`, `running`, `succeeded`, `failed`; there is
+no cancelled state.
+
+The synchronous endpoint `POST /api/v1/incidents/{incident_id}/investigate` remains for
+backwards compatibility and existing clients. Both endpoints require an authenticated
+organization member and use the existing tenant-scoped investigation-context builder, which
+returns 404 for an incident outside the caller's organization. The engine receives only that
+already authorized `InvestigationContext`; it has no database session, tenant query, or tools.
+Audit events record execution status and safe identifiers without logging context or evidence
+content. Verified results are persisted tenant-scoped and returned. The frontend polls the
+job endpoint every 1.5 seconds, stops on terminal status, and reloads saved results when the
+job finishes; transient polling failures retry a bounded number of times.
 
 When `OPENAI_API_KEY` is empty, provider use is disabled and the API returns a structured
 failed result with `provider_unavailable`. The configured `OPENAI_BASE_URL` supports the
@@ -89,7 +103,8 @@ payloads and provider exception bodies.
 
 ## Limitations
 
-Pattern redaction cannot discover every secret. Prompt-injection resistance is layered
+Background investigation jobs cannot be cancelled from the API or UI. Aborted or cancelled is
+not a supported investigation state. Pattern redaction cannot discover every secret. Prompt-injection resistance is layered
 instruction handling and tool isolation, not a proof that hostile text cannot influence a
 model. Model-reported confidence is not calibrated probability. No live provider call,
 accuracy claim, or recovery behavior is included in this milestone. The synthetic ten-case

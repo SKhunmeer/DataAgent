@@ -9,12 +9,83 @@ from app.config import get_settings
 from app.errors import AppError
 from app.models.audit import Job
 
+INVESTIGATION_JOB_TYPE = "investigate"
 _MAX_ERROR_LENGTH = 2000
 _STALE_EXHAUSTED_ERROR = "Job lease expired after maximum attempts were exhausted."
 
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+async def get_job(session: AsyncSession, organization_id: UUID, job_id: UUID) -> Job | None:
+    return await session.scalar(
+        select(Job).where(Job.id == job_id, Job.organization_id == organization_id)
+    )
+
+
+async def latest_investigation_job(
+    session: AsyncSession, organization_id: UUID, incident_id: UUID
+) -> Job | None:
+    return await session.scalar(
+        select(Job)
+        .where(
+            Job.organization_id == organization_id,
+            Job.job_type == INVESTIGATION_JOB_TYPE,
+            Job.payload["incident_id"].as_string() == str(incident_id),
+        )
+        .order_by(Job.created_at.desc(), Job.id.desc())
+        .limit(1)
+    )
+
+
+async def active_investigation_job(
+    session: AsyncSession, organization_id: UUID, incident_id: UUID
+) -> Job | None:
+    return await session.scalar(
+        select(Job)
+        .where(
+            Job.organization_id == organization_id,
+            Job.job_type == INVESTIGATION_JOB_TYPE,
+            Job.status.in_(("queued", "running")),
+            Job.payload["incident_id"].as_string() == str(incident_id),
+        )
+        .order_by(Job.created_at.desc(), Job.id.desc())
+        .limit(1)
+    )
+
+
+async def create_investigation_job(
+    session: AsyncSession,
+    *,
+    organization_id: UUID,
+    incident_id: UUID,
+    actor_id: UUID,
+    actor_role: str,
+) -> tuple[Job, bool]:
+    """Create one queued investigation job, or return the active job for this incident.
+
+    A transaction-scoped advisory lock closes the race between concurrent requests. The
+    caller commits before waking the worker so the job is durable before processing.
+    """
+    lock_key = f"datasentinel:investigation-job:{organization_id}:{incident_id}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(lock_key, 0))))
+    existing = await active_investigation_job(session, organization_id, incident_id)
+    if existing is not None:
+        await session.commit()
+        return existing, False
+    job = await create_job(
+        session,
+        organization_id=organization_id,
+        job_type=INVESTIGATION_JOB_TYPE,
+        payload={
+            "incident_id": str(incident_id),
+            "actor_id": str(actor_id),
+            "actor_role": actor_role,
+        },
+    )
+    await session.commit()
+    return job, True
 
 
 async def create_job(

@@ -7,9 +7,10 @@ import type { AuthResponse } from "@/lib/types";
 
 interface AuthFormProps {
   onAuthenticated: (auth: AuthResponse) => void;
+  notice?: string | null;
 }
 
-export function AuthForm({ onAuthenticated }: AuthFormProps) {
+export function AuthForm({ onAuthenticated, notice = null }: AuthFormProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -51,6 +52,11 @@ export function AuthForm({ onAuthenticated }: AuthFormProps) {
         <p className="mt-1 text-sm text-zinc-600">
           Investigate failed data pipelines with grounded evidence.
         </p>
+        {notice ? (
+          <p role="status" className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            {notice}
+          </p>
+        ) : null}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <label className="block text-sm font-medium text-zinc-800">

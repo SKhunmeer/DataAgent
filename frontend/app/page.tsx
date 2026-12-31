@@ -6,7 +6,7 @@ import { AuthForm } from "@/components/AuthForm";
 import { IncidentsPanel } from "@/components/IncidentsPanel";
 import { KnowledgePanel } from "@/components/KnowledgePanel";
 import { PipelinesPanel } from "@/components/PipelinesPanel";
-import { apiFetch, errorMessage } from "@/lib/api";
+import { ApiError, AUTH_EXPIRED_EVENT, apiFetch, errorMessage } from "@/lib/api";
 import type { AuthResponse } from "@/lib/types";
 
 type Tab = "incidents" | "pipelines" | "knowledge";
@@ -17,38 +17,83 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "knowledge", label: "Knowledge" },
 ];
 
+async function loadCurrentAuth(): Promise<{
+  auth: AuthResponse | null;
+  error: string | null;
+}> {
+  try {
+    const auth = await apiFetch<AuthResponse>("/auth/me");
+    return { auth, error: null };
+  } catch (caught) {
+    if (caught instanceof ApiError && caught.status === 401) {
+      return { auth: null, error: null };
+    }
+    return { auth: null, error: errorMessage(caught) };
+  }
+}
+
 export default function Home() {
   const [auth, setAuth] = useState<AuthResponse | null>(null);
   const [checking, setChecking] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("incidents");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    apiFetch<AuthResponse>("/auth/me")
-      .then((result) => {
-        if (active) setAuth(result);
-      })
-      .catch(() => {
-        if (active) setAuth(null);
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
+    void loadCurrentAuth().then((result) => {
+      if (!active) return;
+      if (result.error !== null) {
+        setBootError(result.error);
+      } else {
+        setAuth(result.auth);
+        setAuthNotice(null);
+      }
+      setChecking(false);
+    });
     return () => {
       active = false;
     };
+  }, []);
+
+  async function handleRetry() {
+    setChecking(true);
+    setBootError(null);
+    const result = await loadCurrentAuth();
+    if (result.error !== null) {
+      setBootError(result.error);
+    } else {
+      setAuth(result.auth);
+      setAuthNotice(null);
+    }
+    setChecking(false);
+  }
+
+  useEffect(() => {
+    function handleExpired() {
+      setAuth(null);
+      setAuthNotice("Your session has expired. Please sign in again.");
+      setTab("incidents");
+      setError(null);
+    }
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
   }, []);
 
   async function handleLogout() {
     try {
       await apiFetch("/auth/logout", { method: "POST" });
     } catch (caught) {
-      setError(errorMessage(caught));
-      return;
+      if (!(caught instanceof ApiError) || caught.status !== 401) {
+        setError(errorMessage(caught));
+        return;
+      }
     }
     setAuth(null);
+    setAuthNotice(null);
     setTab("incidents");
+    setError(null);
   }
 
   if (checking) {
@@ -59,9 +104,40 @@ export default function Home() {
     );
   }
 
-  if (auth === null) {
-    return <AuthForm onAuthenticated={setAuth} />;
+  if (bootError !== null) {
+    return (
+      <main className="flex flex-1 items-center justify-center px-6 py-16">
+        <div className="w-full max-w-md rounded-xl border border-red-200 bg-white p-8 shadow-sm">
+          <h1 className="text-lg font-semibold text-zinc-900">Unable to load the workspace</h1>
+          <p role="alert" className="mt-2 text-sm text-red-700">
+            {bootError}
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleRetry()}
+            className="mt-4 rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Try again
+          </button>
+        </div>
+      </main>
+    );
   }
+
+  if (auth === null) {
+    return (
+      <AuthForm
+        notice={authNotice}
+        onAuthenticated={(result) => {
+          setAuth(result);
+          setAuthNotice(null);
+          setError(null);
+        }}
+      />
+    );
+  }
+
+  const canWrite = auth.role === "owner" || auth.role === "admin";
 
   return (
     <>
@@ -112,9 +188,9 @@ export default function Home() {
             {error}
           </p>
         ) : null}
-        {tab === "incidents" ? <IncidentsPanel /> : null}
-        {tab === "pipelines" ? <PipelinesPanel /> : null}
-        {tab === "knowledge" ? <KnowledgePanel /> : null}
+        {tab === "incidents" ? <IncidentsPanel role={auth.role} /> : null}
+        {tab === "pipelines" ? <PipelinesPanel canWrite={canWrite} /> : null}
+        {tab === "knowledge" ? <KnowledgePanel canWrite={canWrite} /> : null}
       </main>
     </>
   );

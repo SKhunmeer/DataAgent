@@ -79,6 +79,21 @@ export interface IncidentPage {
   offset: number;
 }
 
+export type JobStatus = "queued" | "running" | "succeeded" | "failed";
+
+export interface JobOut {
+  id: string;
+  job_type: string;
+  status: JobStatus;
+  incident_id: string | null;
+  attempts: number;
+  max_attempts: number;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  run_after: string;
+}
+
 export interface InvestigationHypothesis {
   root_cause_id: string;
   root_cause_label: string;
@@ -148,6 +163,9 @@ export interface InvestigationResult {
   limitations: string[];
   model_name: string;
   model_version: string | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  estimated_cost_usd?: number | null;
   latency_ms: number | null;
   error_category: string | null;
 }
@@ -169,6 +187,26 @@ export interface KnowledgeDocumentSummary {
   created_at: string;
   updated_at: string;
   chunk_count: number;
+}
+
+export interface KnowledgeChunkInspection {
+  id: string;
+  parent_id: string | null;
+  sequence: number;
+  is_parent: boolean;
+  content: string;
+  section_path: string[];
+  location: string | null;
+  content_kind: string;
+  content_hash: string;
+}
+
+export interface KnowledgeDocumentInspection {
+  document: KnowledgeDocumentSummary;
+  chunks: KnowledgeChunkInspection[];
+  total_chunks: number;
+  limit: number;
+  offset: number;
 }
 
 export interface KnowledgeDocumentPage {
