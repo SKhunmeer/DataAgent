@@ -1,6 +1,7 @@
 """Configured OpenAI-compatible model adapter and provider protocol."""
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any, Protocol
@@ -90,8 +91,6 @@ class OpenAICompatibleInvestigationProvider:
         safe_prior = redact_json(prior_draft) if prior_draft is not None else None
         prior_json = None
         if safe_prior is not None:
-            import json
-
             prior_json = json.dumps(safe_prior, sort_keys=True, separators=(",", ":"))
         messages = [
             SystemMessage(content=system_prompt(DEFAULT_ROOT_CAUSE_TAXONOMY)),

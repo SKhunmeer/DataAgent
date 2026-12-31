@@ -610,6 +610,39 @@ def test_provider_rejects_malformed_structured_response_without_fabrication(monk
     assert "private response body" not in str(error.value)
 
 
+def test_provider_serializes_retrieved_knowledge_without_prior_draft(monkeypatch) -> None:
+    class FakeModel:
+        def with_structured_output(self, _schema, *, include_raw: bool):
+            return self
+
+        async def ainvoke(self, messages):
+            self.messages = messages
+            return {"parsed": _draft(context), "parsing_error": None, "raw": None}
+
+    fake_model = FakeModel()
+    monkeypatch.setattr(provider_module, "ChatOpenAI", lambda **_kwargs: fake_model)
+    provider = OpenAICompatibleInvestigationProvider(Settings(openai_api_key="unit-test-key"))
+    context = project_investigation_context(_scenario().investigation_context).model_input
+    knowledge = RetrievedKnowledge(
+        evidence_handle="rk_0123456789abcdef01234567",
+        document_id=__import__("uuid").UUID(int=401),
+        document_version=2,
+        chunk_id=__import__("uuid").UUID(int=402),
+        source_type="runbook",
+        source_reference="runbook://provider-test",
+        title="Provider knowledge",
+        section_path=[],
+        location=None,
+        content="Runbook guidance for the failing pipeline.",
+        retrieval_method="sparse",
+        final_rank=1,
+        retrieved_at=__import__("datetime").datetime.now(__import__("datetime").UTC),
+    )
+    response = asyncio.run(provider.investigate(context, retrieved_knowledge=[knowledge]))
+    assert response.draft is not None
+    assert "Runbook guidance for the failing pipeline." in fake_model.messages[1].content
+
+
 def test_abstention_and_failed_results_convert_without_fabricated_usage() -> None:
     scenario = _scenario(7)
     context = project_investigation_context(scenario.investigation_context).model_input
