@@ -24,7 +24,9 @@ class RetrievalDocument(StrictRAGModel):
 
 class RelevantChunk(StrictRAGModel):
     chunk_id: str
+    document_id: str | None = Field(default=None, max_length=160)
     relevance_grade: int = Field(ge=1, le=3)
+    rationale: str | None = Field(default=None, max_length=500)
 
 
 class RetrievalQuery(StrictRAGModel):
@@ -45,7 +47,7 @@ class RetrievalQuery(StrictRAGModel):
 
 
 class RetrievalDataset(StrictRAGModel):
-    dataset_version: Literal["rag-v1", "rag-v2", "rag-v3"]
+    dataset_version: Literal["rag-v1", "rag-v2", "rag-v3", "rag-v4"]
     documents: list[RetrievalDocument] = Field(min_length=1, max_length=10_000)
     queries: list[RetrievalQuery] = Field(min_length=10, max_length=1_000)
 
@@ -93,6 +95,27 @@ class StrategyMetrics(StrictRAGModel):
     per_query: list[QueryMetrics]
 
 
+class SplitStrategyMetrics(StrictRAGModel):
+    split: Literal["dev", "heldout"]
+    strategy: Literal["dense", "sparse", "hybrid", "hybrid_reranked", "mmr"]
+    query_count: int
+    precision_at_k: float | None
+    recall_at_k: float | None
+    mrr: float | None
+    ndcg_at_k: float | None
+    hit_rate_at_k: float | None
+    mean_average_precision: float | None
+    context_relevance: float | None
+    context_coverage: float | None
+    duplicate_retrieval_rate: float | None
+    source_diversity: float | None
+    retrieval_failure_rate: float | None
+    insufficient_knowledge_accuracy: float | None
+    tenant_filter_correctness: float | None
+    mean_retrieval_latency_ms: float | None = None
+    p95_retrieval_latency_ms: float | None = None
+
+
 class RAGEvaluationReport(StrictRAGModel):
     report_version: Literal["rag-evaluation-report-v1"] = "rag-evaluation-report-v1"
     evaluation_mode: Literal[
@@ -109,5 +132,7 @@ class RAGEvaluationReport(StrictRAGModel):
     retrieval_configuration: dict[str, str | int | float | bool]
     query_count: int
     failed_query_ids: list[str]
+    weak_query_ids: list[str] = Field(default_factory=list)
     strategies: list[StrategyMetrics]
+    split_results: list[SplitStrategyMetrics] = Field(default_factory=list)
     semantic_entailment_evaluated: bool = False

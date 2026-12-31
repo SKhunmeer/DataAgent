@@ -1,0 +1,25 @@
+DataSentinel RAG evaluation rag-retrieval-evaluator-v1.0 / rag-v4
+Mode: deterministic_test_double; queries: 100; top-k: 5
+Embedding: deterministic-test-hash-v1-128d; reranker: deterministic-fixture-reranker-v1
+strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms
+dense                0.212  0.900  0.887  0.887  0.960  0.844  0.980  1.000  n/a
+sparse               0.210  0.895  0.950  0.934  0.960  0.901  1.000  1.000  n/a
+hybrid               0.210  0.895  0.945  0.931  0.960  0.897  1.000  1.000  n/a
+hybrid_reranked      0.210  0.895  0.955  0.939  0.960  0.905  1.000  1.000  n/a
+mmr                  0.210  0.895  0.945  0.930  0.960  0.893  1.000  1.000  n/a
+
+split: dev
+strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms
+dense                0.209  0.886  0.879  0.875  0.957  0.831  0.971  1.000  n/a
+sparse               0.214  0.900  0.950  0.933  0.957  0.918  1.000  1.000  n/a
+hybrid               0.211  0.893  0.950  0.932  0.957  0.909  1.000  1.000  n/a
+hybrid_reranked      0.211  0.893  0.957  0.937  0.957  0.917  1.000  1.000  n/a
+mmr                  0.211  0.893  0.950  0.930  0.957  0.903  1.000  1.000  n/a
+
+split: heldout
+strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms
+dense                0.220  0.933  0.907  0.915  0.967  0.873  1.000  1.000  n/a
+sparse               0.200  0.883  0.950  0.936  0.967  0.861  1.000  1.000  n/a
+hybrid               0.207  0.900  0.933  0.931  0.967  0.869  1.000  1.000  n/a
+hybrid_reranked      0.207  0.900  0.950  0.942  0.967  0.878  1.000  1.000  n/a
+mmr                  0.207  0.900  0.933  0.931  0.967  0.869  1.000  1.000  n/a

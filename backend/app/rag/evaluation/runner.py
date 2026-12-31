@@ -33,6 +33,7 @@ from app.rag.evaluation.schemas import (
     RAGEvaluationReport,
     RetrievalDataset,
     RetrievalQuery,
+    SplitStrategyMetrics,
     StrategyMetrics,
 )
 from app.rag.retrieval.dense import dense_rank
@@ -181,6 +182,76 @@ def _sufficient(strategy: str, ranked: list[RetrievalCandidate]) -> bool:
     return bool(ranked)
 
 
+def _mean(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def _summarize_queries(
+    query_results: list[QueryMetrics],
+    labelled: list[QueryMetrics],
+    latencies_ms: list[float],
+    *,
+    measure_latency: bool,
+) -> dict[str, float | None]:
+    return {
+        "precision_at_k": _mean([item.precision_at_k for item in query_results]),
+        "recall_at_k": _mean([item.recall_at_k for item in query_results]),
+        "mrr": _mean([item.reciprocal_rank for item in query_results]),
+        "ndcg_at_k": _mean([item.ndcg_at_k for item in query_results]),
+        "hit_rate_at_k": _mean([item.hit_rate_at_k for item in query_results]),
+        "mean_average_precision": _mean([item.average_precision for item in labelled]),
+        "context_relevance": _mean([item.context_relevance for item in query_results]),
+        "context_coverage": _mean([item.context_coverage for item in query_results]),
+        "duplicate_retrieval_rate": _mean(
+            [item.duplicate_retrieval_rate for item in query_results]
+        ),
+        "source_diversity": _mean([item.source_diversity for item in query_results]),
+        "retrieval_failure_rate": _mean([float(item.retrieval_failed) for item in query_results]),
+        "insufficient_knowledge_accuracy": _mean(
+            [float(item.insufficient_knowledge_correct) for item in query_results]
+        ),
+        "tenant_filter_correctness": _mean(
+            [float(item.tenant_filter_correct) for item in query_results]
+        ),
+        "mean_retrieval_latency_ms": _mean(latencies_ms) if measure_latency else None,
+        "p95_retrieval_latency_ms": (percentile(latencies_ms, 95) if measure_latency else None),
+    }
+
+
+def _split_results(
+    dataset: RetrievalDataset,
+    strategy: str,
+    query_results: list[QueryMetrics],
+    latencies_ms: list[float],
+    *,
+    measure_latency: bool,
+) -> list[SplitStrategyMetrics]:
+    results: list[SplitStrategyMetrics] = []
+    for split in ("dev", "heldout"):
+        indices = [index for index, query in enumerate(dataset.queries) if query.split == split]
+        if not indices:
+            continue
+        subset = [query_results[index] for index in indices]
+        labelled = [
+            query_results[index] for index in indices if dataset.queries[index].relevant_chunks
+        ]
+        subset_latencies = [latencies_ms[index] for index in indices]
+        results.append(
+            SplitStrategyMetrics(
+                split=split,
+                strategy=strategy,  # type: ignore[arg-type]
+                query_count=len(subset),
+                **_summarize_queries(
+                    subset,
+                    labelled,
+                    subset_latencies,
+                    measure_latency=measure_latency,
+                ),
+            )
+        )
+    return results
+
+
 def _query_metrics(
     strategy: str,
     query: RetrievalQuery,
@@ -239,6 +310,7 @@ async def evaluate_dataset(
         item.query_id: await embedder.embed_query(item.query) for item in dataset.queries
     }
     strategy_results: list[StrategyMetrics] = []
+    split_results: list[SplitStrategyMetrics] = []
     for strategy in STRATEGIES:
         query_results: list[QueryMetrics] = []
         latencies_ms: list[float] = []
@@ -254,40 +326,23 @@ async def evaluate_dataset(
             for item, query in zip(query_results, dataset.queries, strict=True)
             if query.relevant_chunks
         ]
-
-        def mean(values: list[float]) -> float | None:
-            return sum(values) / len(values) if values else None
-
         strategy_results.append(
             StrategyMetrics(
                 strategy=strategy,
                 query_count=len(query_results),
-                precision_at_k=mean([item.precision_at_k for item in query_results]),
-                recall_at_k=mean([item.recall_at_k for item in query_results]),
-                mrr=mean([item.reciprocal_rank for item in query_results]),
-                ndcg_at_k=mean([item.ndcg_at_k for item in query_results]),
-                hit_rate_at_k=mean([item.hit_rate_at_k for item in query_results]),
-                mean_average_precision=mean([item.average_precision for item in labelled]),
-                context_relevance=mean([item.context_relevance for item in query_results]),
-                context_coverage=mean([item.context_coverage for item in query_results]),
-                duplicate_retrieval_rate=mean(
-                    [item.duplicate_retrieval_rate for item in query_results]
-                ),
-                source_diversity=mean([item.source_diversity for item in query_results]),
-                retrieval_failure_rate=mean(
-                    [float(item.retrieval_failed) for item in query_results]
-                ),
-                insufficient_knowledge_accuracy=mean(
-                    [float(item.insufficient_knowledge_correct) for item in query_results]
-                ),
-                tenant_filter_correctness=mean(
-                    [float(item.tenant_filter_correct) for item in query_results]
-                ),
-                mean_retrieval_latency_ms=mean(latencies_ms) if measure_latency else None,
-                p95_retrieval_latency_ms=(
-                    percentile(latencies_ms, 95) if measure_latency else None
+                **_summarize_queries(
+                    query_results, labelled, latencies_ms, measure_latency=measure_latency
                 ),
                 per_query=query_results,
+            )
+        )
+        split_results.extend(
+            _split_results(
+                dataset,
+                strategy,
+                query_results,
+                latencies_ms,
+                measure_latency=measure_latency,
             )
         )
     return RAGEvaluationReport(
@@ -320,7 +375,16 @@ async def evaluate_dataset(
             for item in strategy.per_query
             if item.retrieval_failed
         ],
+        weak_query_ids=sorted(
+            {
+                item.query_id
+                for strategy in strategy_results
+                for item in strategy.per_query
+                if item.missing_relevant_chunk_ids or not item.insufficient_knowledge_correct
+            }
+        ),
         strategies=strategy_results,
+        split_results=split_results,
     )
 
 
@@ -369,7 +433,17 @@ async def evaluate_postgres_dataset(
         reranker_enabled=True,
         reranker_top_n=max(top_k, 30),
     )
-    repository = KnowledgeRepository(session)
+    id_state = {"prefix": "", "counter": 0}
+
+    def _stable_id() -> UUID:
+        id_state["counter"] += 1
+        return uuid5(
+            _NAMESPACE,
+            f"postgres-eval:{dataset.dataset_version}:{id_state['prefix']}:{id_state['counter']}",
+        )
+
+    # Stable row IDs keep UUID tie-breaks identical across repeated benchmark runs.
+    repository = KnowledgeRepository(session, id_factory=_stable_id)
     ingestion = IngestionService(repository, config=config, embedder=embedder)
     retrieval = RetrievalService(
         repository, config=config, embedder=embedder, reranker=_DeterministicReranker()
@@ -378,6 +452,8 @@ async def evaluate_postgres_dataset(
     org_to_key = {value: key for key, value in org_ids.items()}
     try:
         for document in dataset.documents:
+            id_state["prefix"] = f"{document.tenant_key}:{document.chunk_id}"
+            id_state["counter"] = 0
             source_reference = f"rag-eval:{run_key.hex}:{document.chunk_id}"
             outcome = await ingestion.ingest(
                 KnowledgeDocumentInput(
@@ -395,6 +471,7 @@ async def evaluate_postgres_dataset(
             source_to_chunk[source_reference] = document.chunk_id
 
         strategy_results: list[StrategyMetrics] = []
+        split_results: list[SplitStrategyMetrics] = []
         for strategy in STRATEGIES:
             per_query: list[QueryMetrics] = []
             latencies_ms: list[float] = []
@@ -452,40 +529,23 @@ async def evaluate_postgres_dataset(
                 for metrics, query in zip(per_query, dataset.queries, strict=True)
                 if query.relevant_chunks
             ]
-
-            def mean(values: list[float]) -> float | None:
-                return sum(values) / len(values) if values else None
-
             strategy_results.append(
                 StrategyMetrics(
                     strategy=strategy,
                     query_count=len(per_query),
-                    precision_at_k=mean([item.precision_at_k for item in per_query]),
-                    recall_at_k=mean([item.recall_at_k for item in per_query]),
-                    mrr=mean([item.reciprocal_rank for item in per_query]),
-                    ndcg_at_k=mean([item.ndcg_at_k for item in per_query]),
-                    hit_rate_at_k=mean([item.hit_rate_at_k for item in per_query]),
-                    mean_average_precision=mean([item.average_precision for item in labelled]),
-                    context_relevance=mean([item.context_relevance for item in per_query]),
-                    context_coverage=mean([item.context_coverage for item in per_query]),
-                    duplicate_retrieval_rate=mean(
-                        [item.duplicate_retrieval_rate for item in per_query]
-                    ),
-                    source_diversity=mean([item.source_diversity for item in per_query]),
-                    retrieval_failure_rate=mean(
-                        [float(item.retrieval_failed) for item in per_query]
-                    ),
-                    insufficient_knowledge_accuracy=mean(
-                        [float(item.insufficient_knowledge_correct) for item in per_query]
-                    ),
-                    tenant_filter_correctness=mean(
-                        [float(item.tenant_filter_correct) for item in per_query]
-                    ),
-                    mean_retrieval_latency_ms=mean(latencies_ms) if measure_latency else None,
-                    p95_retrieval_latency_ms=(
-                        percentile(latencies_ms, 95) if measure_latency else None
+                    **_summarize_queries(
+                        per_query, labelled, latencies_ms, measure_latency=measure_latency
                     ),
                     per_query=per_query,
+                )
+            )
+            split_results.extend(
+                _split_results(
+                    dataset,
+                    strategy,
+                    per_query,
+                    latencies_ms,
+                    measure_latency=measure_latency,
                 )
             )
         return RAGEvaluationReport(
@@ -519,7 +579,16 @@ async def evaluate_postgres_dataset(
                 for item in strategy.per_query
                 if item.retrieval_failed
             ],
+            weak_query_ids=sorted(
+                {
+                    item.query_id
+                    for strategy in strategy_results
+                    for item in strategy.per_query
+                    if item.missing_relevant_chunk_ids or not item.insufficient_knowledge_correct
+                }
+            ),
             strategies=strategy_results,
+            split_results=split_results,
         )
     finally:
         await session.rollback()
@@ -534,6 +603,20 @@ async def evaluate_postgres_dataset(
         await session.commit()
 
 
+def _summary_row(item: StrategyMetrics | SplitStrategyMetrics) -> str:
+    latency = (
+        f"{item.mean_retrieval_latency_ms:.2f}"
+        if item.mean_retrieval_latency_ms is not None
+        else "n/a"
+    )
+    return (
+        f"{item.strategy:<20} {item.precision_at_k:.3f}  {item.recall_at_k:.3f}  "
+        f"{item.mrr:.3f}  {item.ndcg_at_k:.3f}  {item.hit_rate_at_k:.3f}  "
+        f"{item.mean_average_precision:.3f}  {item.insufficient_knowledge_accuracy:.3f}  "
+        f"{item.tenant_filter_correctness:.3f}  {latency}"
+    )
+
+
 def render_summary(report: RAGEvaluationReport) -> str:
     lines = [
         f"DataSentinel RAG evaluation {report.evaluator_version} / {report.dataset_version}",
@@ -541,18 +624,22 @@ def render_summary(report: RAGEvaluationReport) -> str:
         f"Embedding: {report.embedding_model}; reranker: {report.reranker_model}",
         "strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms",
     ]
-    for item in report.strategies:
-        latency = (
-            f"{item.mean_retrieval_latency_ms:.2f}"
-            if item.mean_retrieval_latency_ms is not None
-            else "n/a"
+    lines.extend(_summary_row(item) for item in report.strategies)
+    for split in ("dev", "heldout"):
+        rows = [item for item in report.split_results if item.split == split]
+        if not rows:
+            continue
+        lines.extend(
+            [
+                "",
+                f"split: {split}",
+                (
+                    "strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  "
+                    "tenant  lat_ms"
+                ),
+            ]
         )
-        lines.append(
-            f"{item.strategy:<20} {item.precision_at_k:.3f}  {item.recall_at_k:.3f}  "
-            f"{item.mrr:.3f}  {item.ndcg_at_k:.3f}  {item.hit_rate_at_k:.3f}  "
-            f"{item.mean_average_precision:.3f}  {item.insufficient_knowledge_accuracy:.3f}  "
-            f"{item.tenant_filter_correctness:.3f}  {latency}"
-        )
+        lines.extend(_summary_row(item) for item in rows)
     return "\n".join(lines)
 
 

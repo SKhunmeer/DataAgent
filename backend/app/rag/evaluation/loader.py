@@ -30,6 +30,7 @@ def load_retrieval_dataset(path: str | Path) -> RetrievalDataset:
     if len(query_ids) != len(set(query_ids)):
         issues.append("duplicate query_id values")
     known = set(chunk_ids)
+    documents_by_chunk = {item.chunk_id: item for item in dataset.documents}
     for query in dataset.queries:
         expected = [item.chunk_id for item in query.relevant_chunks]
         if len(expected) != len(set(expected)):
@@ -42,6 +43,19 @@ def load_retrieval_dataset(path: str | Path) -> RetrievalDataset:
             if item.chunk_id in expected
         ):
             issues.append(f"{query.query_id}: relevant chunk belongs to a different tenant")
+        for item in query.relevant_chunks:
+            document = documents_by_chunk.get(item.chunk_id)
+            if document is None:
+                continue
+            if item.document_id is not None and item.document_id != document.document_id:
+                issues.append(f"{query.query_id}: relevant chunk document_id does not match corpus")
+            if dataset.dataset_version == "rag-v4":
+                if item.document_id is None:
+                    issues.append(f"{query.query_id}: relevant chunk requires document_id")
+                if not item.rationale:
+                    issues.append(f"{query.query_id}: relevant chunk requires rationale")
+        if dataset.dataset_version == "rag-v4" and query.split not in {"dev", "heldout"}:
+            issues.append(f"{query.query_id}: rag-v4 query requires a dev or heldout split")
         if redact_text(query.query, max_length=len(query.query) + 1) != query.query:
             issues.append(f"{query.query_id}: credential-shaped query is not allowed")
     for document in dataset.documents:

@@ -157,22 +157,36 @@ retrieval path is **not implemented** and must not be claimed. See
 
 ## Evaluation
 
-The RAG benchmark has three reproducible datasets under
+The RAG benchmark has four reproducible datasets under
 `backend/app/rag/evaluation/datasets/`: `rag-v1` (11 queries, development
-baseline), `rag-v2` (14 queries, expanded benchmark) and `rag-v3` (13 queries,
-held-out). Five strategies are compared on identical queries and labels: dense,
-sparse (keyword), hybrid, hybrid with deterministic reranking, and hybrid with
-MMR. Saved PostgreSQL-path reports are in `evals/reports/`.
+baseline), `rag-v2` (14 queries, original expanded baseline), `rag-v3` (13
+queries, earlier held-out set) and `rag-v4` (100 queries, 99 documents, 70
+development / 30 held-out). `rag-v4` covers 10 categories with 120 graded,
+rationale-backed labels and two unanswerable queries. Five strategies are
+compared on identical queries, labels and settings: dense, sparse (keyword),
+hybrid, hybrid with deterministic reranking, and hybrid with reranking and MMR.
+Saved reports are in `evals/reports/`, including
+`evals/reports/rag-v4-report.md`.
 
 ```bash
 cd backend
+# Complete rag-v4 evaluation with latency
+uv run python -m app.rag.evaluation.runner --mode postgres --measure-latency \
+  --dataset app/rag/evaluation/datasets/v4/retrieval.json \
+  --output ../evals/reports/rag-v4-postgres-latency.json \
+  --summary ../evals/reports/rag-v4-postgres-latency-summary.txt \
+  --evaluated-at 2026-01-01T00:00:00Z
+
+# Original 14-query rag-v2 baseline (unchanged)
 uv run python -m app.rag.evaluation.runner --mode postgres \
   --dataset app/rag/evaluation/datasets/v2/retrieval.json \
   --output /tmp/rag-v2-postgres.json \
   --evaluated-at 2026-01-01T00:00:00Z
 ```
 
-On `rag-v2` with the deterministic provider doubles, sparse retrieval reaches
+On `rag-v4`, PostgreSQL sparse retrieval reaches Recall@5 `0.905` and nDCG@5
+`0.935` overall; held-out results are Recall@5 `0.917` and nDCG@5 `0.958`
+(30 queries). On the original `rag-v2` baseline, sparse retrieval remains
 Recall@5 `0.857` and nDCG@5 `0.818` (the previously reported `0.86` / `0.82`).
 These are synthetic, small-corpus results from test-only embedding/reranking
 doubles; they do not establish production retrieval quality. See

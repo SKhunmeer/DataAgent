@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -72,8 +72,14 @@ def _metadata_identifier_text(metadata: dict[str, Any]) -> str:
 
 
 class KnowledgeRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        id_factory: Callable[[], uuid.UUID] = uuid.uuid4,
+    ) -> None:
         self.session = session
+        self._id_factory = id_factory
 
     async def document_state(
         self, organization_id: uuid.UUID, source_reference: str
@@ -127,7 +133,7 @@ class KnowledgeRepository:
         now = datetime.now(UTC)
         if row is None:
             row = KnowledgeDocumentRow(
-                id=uuid.uuid4(),
+                id=self._id_factory(),
                 organization_id=document.organization_id,
                 source_type=document.source_type,
                 source_reference=document.source_reference,
@@ -212,8 +218,8 @@ class KnowledgeRepository:
             embedding_dimensions=embedding_dimensions,
         )
 
-    @staticmethod
     def _chunk_row(
+        self,
         *,
         document: KnowledgeDocumentInput,
         doc_id: uuid.UUID,
@@ -225,7 +231,7 @@ class KnowledgeRepository:
         embedding_dimensions: int | None,
     ) -> KnowledgeChunkRow:
         return KnowledgeChunkRow(
-            id=uuid.uuid4(),
+            id=self._id_factory(),
             organization_id=document.organization_id,
             document_id=doc_id,
             document_version=version,

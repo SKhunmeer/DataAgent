@@ -16,11 +16,13 @@ credential-shaped content.
 | `rag-v1` | 22 | 11 | Original development baseline: ten pipeline-failure categories plus one insufficient-knowledge query. Used to calibrate the sparse relevance floor. |
 | `rag-v2` | 27 | 14 | Expanded benchmark: adds duplicate/updated/conflicting guidance, prompt injection, tenant isolation, weak lexical overlap and an ambiguous natural-language query. |
 | `rag-v3` | 20 | 13 | Held-out benchmark: every query is marked `split="heldout"`. Adds migration lock timeout, SQLSTATE 40P01 deadlock, worker crash loop, not-null data quality, missing DAG configuration variable, role schema USAGE permission, SQLSTATE 08006 connection failure, ConnectTimeout, malformed date input, natural-language wording, a similar-but-unrelated schema case, a second tenant and an insufficient-knowledge query. |
+| `rag-v4` | 99 | 100 | Expanded benchmark: 70 development and 30 held-out queries across 10 categories, 120 labelled relevance judgments, two unanswerable queries, two tenants and a long parent-context document. |
 
 `rag-v1` and `rag-v2` were used while developing the retrieval code. `rag-v3`
 was written after those changes and should not be used to tune thresholds; use
-it as a held-out report. All three datasets remain available so prior results
-stay reproducible.
+it as a held-out report. The original `rag-v2` 14-query baseline is unchanged.
+`rag-v4` is the expanded 100-query benchmark. All datasets remain available so
+prior results stay reproducible.
 
 ## Resume baseline claim verification
 
@@ -172,6 +174,149 @@ Weak cases from the per-query report:
 report: `evals/reports/rag-v2-postgres.json`. All saved reports use the fixed
 `--evaluated-at 2026-01-01T00:00:00Z` timestamp and no latency measurement.
 
+## Expanded `rag-v4` benchmark (100 queries)
+
+`rag-v4` has 99 documents and 100 queries (70 `dev`, 30 `heldout`). Each
+category appears in both splits. A deterministic stratified shuffle
+(`random.Random(20260101)`) assigns the splits. No exact query text repeats
+across splits, and every dev/held-out pair has token Jaccard similarity below
+`0.45`. The category totals are: SQL/database 15, pipeline execution 12, data
+quality 12, infrastructure 12, schema/migration 10, worker/job 10,
+auth/permissions 8, config/environment 8, performance/timeout 7, and
+ambiguous/insufficient 6.
+
+### Dataset and label construction
+
+Queries cover SQLSTATE codes, PostgreSQL errors, missing tables/columns,
+constraints, pool exhaustion, connection timeouts, migration failures, ETL and
+null/duplicate/type violations, dependency failures, worker crashes, expired
+leases, Redis outages, retries, auth/permission errors, configuration mistakes,
+slow queries, resource exhaustion, multi-symptom and vague descriptions. The
+corpus has 99 technical documents, including tenant-B distractors and a
+2,625-character lock guide whose `SQLSTATE 55P03` text is after character 2,000
+to require parent-context expansion.
+
+Every relevance label records `chunk_id`, `document_id`, `relevance_grade` and
+a short `rationale`. The graded scale is 3 (direct key evidence), 2 (strong
+supporting context), 1 (partial background) and 0 (irrelevant, not listed).
+There are 120 judgments: 95 grade 3, 8 grade 2 and 17 grade 1. Ninety-eight of
+the 99 documents have a label; `org-b-private-sql` is an unlabelled tenant
+isolation distractor. Two queries (`v4-amb-04`, `v4-amb-06`) are unanswerable
+and have no labels; they test false-positive retrieval. The dev and held-out
+sets were kept separate during development, and no retrieval threshold,
+reranker weight or MMR setting was tuned on held-out results.
+
+A label audit removed four weak grade-1 labels that shared keywords but did not
+answer the query: `v4-sql-03/sql-not-null`, `v4-pipe-09/pe-sensor-timeout`,
+`v4-infra-10/in-dns` and `v4-schema-04/sm-registry-incompat`. Three were dev
+queries and one (`v4-sql-03`) was held-out. These were relevance corrections,
+not score tuning. The runner also uses stable UUIDs for synthetic evaluation
+records, so random UUID tie-breaks cannot change rankings between runs.
+
+### Five strategies and settings
+
+All five strategies use the same 100 queries, labels, top-k and retrieval
+configuration: `dense`, `sparse` (keyword), `hybrid` (RRF), `hybrid_reranked`
+and `mmr`. Each strategy calls its intended retrieval component. PostgreSQL
+production path, `top_k=5`, deterministic test doubles:
+`deterministic-test-hash-v1-128d` embedding and `deterministic-test-reranker-v1`.
+The report stores `dataset_version`, `evaluator_version`, `retrieval_configuration`
+(`rrf_k=60`, `mmr_lambda=0.7`, dense/sparse floors and coverage, metadata
+identifier boost), model names, per-query results and weak-query IDs.
+
+### PostgreSQL results (with latency)
+
+All 100 queries (`evals/reports/rag-v4-postgres-latency.json`):
+
+| Strategy | P@5 | R@5 | nDCG@5 | MRR | Hit@5 | Avg ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0.212 | 0.900 | 0.884 | 0.883 | 0.960 | 10.85 | 20.12 |
+| sparse | 0.214 | 0.905 | 0.935 | 0.955 | 0.960 | 16.16 | 33.81 |
+| hybrid | 0.212 | 0.900 | 0.929 | 0.940 | 0.960 | 22.47 | 36.98 |
+| hybrid_reranked | 0.212 | 0.900 | 0.939 | 0.955 | 0.960 | 22.15 | 34.11 |
+| mmr | 0.212 | 0.900 | 0.918 | 0.927 | 0.960 | 25.23 | 41.94 |
+
+Development split (`n=70`):
+
+| Strategy | P@5 | R@5 | nDCG@5 | MRR | Hit@5 | Avg ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0.209 | 0.886 | 0.872 | 0.875 | 0.957 | 11.34 | 20.12 |
+| sparse | 0.214 | 0.900 | 0.925 | 0.950 | 0.957 | 15.72 | 32.28 |
+| hybrid | 0.211 | 0.893 | 0.927 | 0.943 | 0.957 | 22.12 | 36.98 |
+| hybrid_reranked | 0.211 | 0.893 | 0.937 | 0.957 | 0.957 | 22.13 | 34.11 |
+| mmr | 0.211 | 0.893 | 0.912 | 0.925 | 0.957 | 26.31 | 45.72 |
+
+Held-out split (`n=30`):
+
+| Strategy | P@5 | R@5 | nDCG@5 | MRR | Hit@5 | Avg ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0.220 | 0.933 | 0.911 | 0.901 | 0.967 | 9.71 | 22.64 |
+| sparse | 0.213 | 0.917 | 0.958 | 0.967 | 0.967 | 17.17 | 44.20 |
+| hybrid | 0.213 | 0.917 | 0.935 | 0.933 | 0.967 | 23.28 | 39.38 |
+| hybrid_reranked | 0.213 | 0.917 | 0.945 | 0.950 | 0.967 | 22.18 | 34.57 |
+| mmr | 0.213 | 0.917 | 0.933 | 0.933 | 0.967 | 22.73 | 36.38 |
+
+Insufficient-knowledge accuracy is `0.980` for dense (two false positives on
+unanswerable queries) and `1.000` for the other strategies. Tenant-filter
+correctness is `1.000` for all strategies. Precision is low by construction:
+most queries have one or two labels among five slots.
+
+### Failure analysis
+
+Nineteen queries are weak under at least one strategy (full table in
+`evals/reports/rag-v4-report.md` and per-query JSON fields). No labelled failure
+comes from a missing corpus document. Main groups:
+
+- **Vague ambiguous queries:** `v4-amb-01` and `v4-amb-03` have recall 0 for all
+  strategies. The corpus has a general triage document, but sparse coverage
+  rejects weak overlap and the deterministic hash embedder returns unrelated
+  documents.
+- **Dense false positives:** dense returns documents for both unanswerable
+  queries (`v4-amb-04`, `v4-amb-06`); sparse/hybrid/reranked/MMR correctly
+  return nothing.
+- **Sparse secondary-document misses:** sparse misses grade-1/2 supporting
+  documents on `v4-auth-01`, `v4-auth-02` and `v4-schema-08`; grade-3 evidence
+  is at rank 1 on every answerable non-vague query.
+- **Hybrid threshold interaction:** a candidate with both weak dense and weak
+  sparse scores is dropped unless one score is strong. Sparse alone recalls
+  both labels on `v4-sql-07`, `v4-pipe-02` and `v4-worker-02`; hybrid variants
+  recall one label (R=0.5).
+- **Parent-child expansion:** `v4-sql-10` retrieves the long lock guide with all
+  strategies; `v4-schema-01` retrieves it with sparse/hybrid/reranked/MMR.
+  Dense misses the long guide because the hash embedder does not bridge the
+  parent context.
+- **Reranking and MMR:** reranking improves MRR on `v4-sql-02`, `v4-pipe-12`
+  and `v4-worker-08`, with a small nDCG drop on `v4-sql-06`. MMR demotes relevant
+  secondary documents for diversity (`v4-worker-02`, `v4-auth-07`, `v4-sql-06`,
+  `v4-auth-01`), which lowers its nDCG/MRR.
+
+These failures are retrieval weaknesses or intentionally hard labels, not
+reasons to change ground truth to raise scores.
+
+### Reproduction
+
+From `backend/`, the complete main evaluation is one command:
+
+```sh
+uv run python -m app.rag.evaluation.runner --mode postgres --measure-latency \
+  --dataset app/rag/evaluation/datasets/v4/retrieval.json \
+  --output ../evals/reports/rag-v4-postgres-latency.json \
+  --summary ../evals/reports/rag-v4-postgres-latency-summary.txt \
+  --evaluated-at 2026-01-01T00:00:00Z
+```
+
+Remove `--measure-latency` to reproduce the stable JSON report
+(`evals/reports/rag-v4-postgres.json`). Fixture mode without PostgreSQL uses
+`python -m app.rag.evaluation.runner --dataset app/rag/evaluation/datasets/v4/retrieval.json --output ../evals/reports/rag-v4-fixture.json --evaluated-at 2026-01-01T00:00:00Z`.
+No paid LLM provider is required in any mode.
+
+Saved reports: `evals/reports/rag-v4-postgres.json`,
+`evals/reports/rag-v4-postgres-latency.json`, `evals/reports/rag-v4-fixture.json`,
+summary text files and the human-readable `evals/reports/rag-v4-report.md`.
+These synthetic, test-double results do not establish production retrieval
+quality; live embeddings, a semantic judge, and a wider corpus remain future
+work.
+
 ## Current `rag-v1` results
 
 `rag-v1`, `top_k=5`, PostgreSQL production path, deterministic provider doubles
@@ -216,7 +361,7 @@ python -m app.rag.evaluation.runner --mode postgres \
   --evaluated-at 2026-01-01T00:00:00Z
 ```
 
-Replace `v2` with `v1` or `v3` for the other datasets. Fixture and PostgreSQL
+Replace `v2` with `v1`, `v3` or `v4` for the other datasets. Fixture and PostgreSQL
 modes use different sparse scoring (`lexical_score` versus PostgreSQL
 `ts_rank_cd` with identifier boosts), so compare a strategy only within the same
 mode. The saved `evals/reports/*.json` files were produced with `--mode postgres`.
