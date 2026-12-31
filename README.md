@@ -9,7 +9,8 @@ DataSentinel/
 ├── backend/          # FastAPI service, managed with uv
 ├── frontend/         # Next.js app (TypeScript, Tailwind CSS)
 ├── docs/             # Project documentation
-├── compose.yaml      # Local PostgreSQL and Redis services
+├── evals/            # Investigation evaluation fixtures and saved RAG reports
+├── compose.yaml      # Local PostgreSQL (pgvector image) and Redis services
 └── .env.example      # Root environment template
 ```
 
@@ -26,12 +27,37 @@ DataSentinel/
    - `.env.example` -> `.env`
    - `backend/.env.example` -> `backend/.env`
    - `frontend/.env.example` -> `frontend/.env.local`
+     (`BACKEND_URL` is the backend origin used by the Next.js proxy; default
+     `http://127.0.0.1:8000`.)
 2. Start local services: `docker compose up -d`
 3. Install backend dependencies: `cd backend && uv sync`
 4. Apply database migrations: `cd backend && uv run alembic upgrade head`
 5. Run the backend: `cd backend && uv run uvicorn app.main:app --reload`
 6. Install frontend dependencies: `cd frontend && npm install`
 7. Run the frontend: `cd frontend && npm run dev`
+8. Optional: run a standalone worker: `cd backend && uv run python -m app.worker_process`
+   (the API process also starts the worker when `WORKER_ENABLED=true`; set
+   `WORKER_ENABLED=false` only for the API process when a separate worker runs.)
+
+## Web app
+
+The Next.js app is a working incident-investigation console. Browser calls go to
+same-origin `/api/v1/*` routes in `frontend/app/api/[...path]/route.ts`, which
+forward cookies to `BACKEND_URL` and drop the browser `Origin` header so the
+backend's same-origin CSRF check still applies to browser writes.
+
+- Sign in or create a workspace (user, organization, owner membership).
+- Register pipelines and inspect them.
+- Create incidents, attach evidence, and run investigations.
+- Read investigation results: grounding status, ranked causes, localization,
+  downstream impact, evidence claims with cited IDs, historical knowledge
+  citations, limitations and error categories.
+- Review saved investigation history per incident.
+- Ingest and list tenant knowledge documents (RAG).
+
+Errors from the backend envelope (`{"error": {...}}`) are shown in the UI. The
+browser never receives the session token: it is stored only in an HttpOnly
+cookie.
 
 ## Authentication
 
@@ -95,6 +121,17 @@ and takes over jobs whose lease expired. Failed jobs retry with backoff until
 `max_attempts`. The worker starts with the FastAPI lifespan when `WORKER_ENABLED`
 is true. Job handlers are registered in `app/workers/runner.py`.
 
+For container deployments, `compose.yaml` runs the worker as its own service:
+
+```bash
+cd backend
+uv run python -m app.worker_process
+```
+
+The standalone entry point `app/worker_process.py` handles SIGINT/SIGTERM,
+stops claiming new work, then exits. Redis is only a wake-up signal; if Redis is
+unavailable the worker falls back to PostgreSQL polling.
+
 ## Metrics
 
 `GET /metrics` returns Prometheus text with in-process counters:
@@ -102,14 +139,60 @@ is true. Job handlers are registered in `app/workers/runner.py`.
 `datasentinel_jobs_claimed_total`, `datasentinel_jobs_succeeded_total`,
 `datasentinel_jobs_retried_total`, `datasentinel_jobs_failed_total` for jobs.
 
+## Retrieval-augmented knowledge (RAG)
+
+RAG is optional and disabled by default (`RAG_ENABLED=false`). When enabled it
+ingests tenant-owned runbooks, schemas, contracts and troubleshooting guides,
+chunks them parent/child, redacts credential-shaped text, and retrieves
+historical context with sparse PostgreSQL full-text search, dense cosine
+ranking, reciprocal-rank fusion, optional HTTP reranking, duplicate suppression,
+MMR and parent-context expansion. Retrieved material is historical context, not
+proof about the current run. Sparse retrieval works without embedding
+credentials; dense retrieval requires a configured embedding model/key.
+
+Vectors are stored as JSONB with an exact, tenant-filtered, keyset-paged cosine
+scan. `RAG_VECTOR_BACKEND=pgvector` is a reserved setting; a pgvector-backed
+retrieval path is **not implemented** and must not be claimed. See
+[docs/rag/architecture.md](docs/rag/architecture.md).
+
+## Evaluation
+
+The RAG benchmark has three reproducible datasets under
+`backend/app/rag/evaluation/datasets/`: `rag-v1` (11 queries, development
+baseline), `rag-v2` (14 queries, expanded benchmark) and `rag-v3` (13 queries,
+held-out). Five strategies are compared on identical queries and labels: dense,
+sparse (keyword), hybrid, hybrid with deterministic reranking, and hybrid with
+MMR. Saved PostgreSQL-path reports are in `evals/reports/`.
+
+```bash
+cd backend
+uv run python -m app.rag.evaluation.runner --mode postgres \
+  --dataset app/rag/evaluation/datasets/v2/retrieval.json \
+  --output /tmp/rag-v2-postgres.json \
+  --evaluated-at 2026-01-01T00:00:00Z
+```
+
+On `rag-v2` with the deterministic provider doubles, sparse retrieval reaches
+Recall@5 `0.857` and nDCG@5 `0.818` (the previously reported `0.86` / `0.82`).
+These are synthetic, small-corpus results from test-only embedding/reranking
+doubles; they do not establish production retrieval quality. See
+[docs/rag/evaluation.md](docs/rag/evaluation.md) for the dataset map, metrics,
+per-query weak cases and limitations. Investigation evaluation (root-cause
+identity, evidence attribution, abstention) is separate and documented in
+[docs/evaluation/methodology.md](docs/evaluation/methodology.md); it requires
+no API key for the offline suite.
+
 ### Tests
 
 ```bash
 cd backend
-uv run pytest -q
+uv run python -m pytest -q
 uv run ruff check app tests alembic
+uv run ruff format --check .
+cd ../frontend && npm run lint && npx tsc --noEmit && npm run build
 ```
 
-The tests create a fresh `<database>_test` database, run all Alembic migrations
-against it, and drop it after the run. The PostgreSQL server from `compose.yaml`
-must be running.
+The backend tests create a fresh `<database>_test` database, run all Alembic
+migrations against it, and drop it after the run. The PostgreSQL server from
+`compose.yaml` must be running. LLM calls are mocked; no paid API key is needed
+for the default test suite.
