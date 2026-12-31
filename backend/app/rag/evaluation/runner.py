@@ -23,6 +23,7 @@ from app.rag.evaluation.metrics import (
     average_precision,
     hit_rate_at_k,
     ndcg_at_k,
+    percentile,
     precision_at_k,
     recall_at_k,
     reciprocal_rank,
@@ -194,6 +195,7 @@ def _query_metrics(
     duplicate_count = len(ids) - len({item.chunk.content_hash for item in ranked})
     return QueryMetrics(
         query_id=query.query_id,
+        split=query.split,
         precision_at_k=precision_at_k(ids, relevant, top_k),
         recall_at_k=recall_at_k(ids, relevant, top_k),
         reciprocal_rank=reciprocal_rank(ids, relevant),
@@ -282,6 +284,9 @@ async def evaluate_dataset(
                     [float(item.tenant_filter_correct) for item in query_results]
                 ),
                 mean_retrieval_latency_ms=mean(latencies_ms) if measure_latency else None,
+                p95_retrieval_latency_ms=(
+                    percentile(latencies_ms, 95) if measure_latency else None
+                ),
                 per_query=query_results,
             )
         )
@@ -410,6 +415,7 @@ async def evaluate_postgres_dataset(
                 per_query.append(
                     QueryMetrics(
                         query_id=query.query_id,
+                        split=query.split,
                         precision_at_k=precision_at_k(mapped, relevant, top_k),
                         recall_at_k=recall_at_k(mapped, relevant, top_k),
                         reciprocal_rank=reciprocal_rank(mapped, relevant),
@@ -476,6 +482,9 @@ async def evaluate_postgres_dataset(
                         [float(item.tenant_filter_correct) for item in per_query]
                     ),
                     mean_retrieval_latency_ms=mean(latencies_ms) if measure_latency else None,
+                    p95_retrieval_latency_ms=(
+                        percentile(latencies_ms, 95) if measure_latency else None
+                    ),
                     per_query=per_query,
                 )
             )

@@ -35,6 +35,7 @@ class RetrievalQuery(StrictRAGModel):
     relevant_chunks: list[RelevantChunk] = Field(default_factory=list, max_length=30)
     insufficient_knowledge: bool = False
     technical_identifiers: list[str] = Field(default_factory=list)
+    split: Literal["dev", "heldout"] | None = None
 
     @model_validator(mode="after")
     def insufficient_is_consistent(self) -> "RetrievalQuery":
@@ -44,13 +45,14 @@ class RetrievalQuery(StrictRAGModel):
 
 
 class RetrievalDataset(StrictRAGModel):
-    dataset_version: Literal["rag-v1", "rag-v2"]
+    dataset_version: Literal["rag-v1", "rag-v2", "rag-v3"]
     documents: list[RetrievalDocument] = Field(min_length=1, max_length=10_000)
     queries: list[RetrievalQuery] = Field(min_length=10, max_length=1_000)
 
 
 class QueryMetrics(StrictRAGModel):
     query_id: str
+    split: Literal["dev", "heldout"] | None = None
     precision_at_k: float
     recall_at_k: float
     reciprocal_rank: float
@@ -87,6 +89,7 @@ class StrategyMetrics(StrictRAGModel):
     insufficient_knowledge_accuracy: float | None
     tenant_filter_correctness: float | None
     mean_retrieval_latency_ms: float | None = None
+    p95_retrieval_latency_ms: float | None = None
     per_query: list[QueryMetrics]
 
 
