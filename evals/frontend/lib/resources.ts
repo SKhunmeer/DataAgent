@@ -32,12 +32,19 @@ export function buildIncidentQuery(filters: IncidentFilters): string {
   return params.toString();
 }
 
+export interface TaskDefinitionInput {
+  external_task_id: string;
+  task_type?: string;
+  depends_on_task_ids: string[];
+}
+
 export interface PipelineCreateInput {
   name: string;
   external_dag_id: string;
   external_connection_ref: string;
   orchestrator: string;
   warehouse_type: string;
+  tasks?: TaskDefinitionInput[];
 }
 
 export interface IncidentCreateInput {

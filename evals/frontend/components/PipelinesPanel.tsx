@@ -68,6 +68,9 @@ export function PipelinesPanel({
   const [connectionRef, setConnectionRef] = useState("");
   const [orchestrator, setOrchestrator] = useState("airflow");
   const [warehouseType, setWarehouseType] = useState("postgres");
+  const [tasks, setTasks] = useState<
+    Array<{ external_task_id: string; task_type: string; depends_on: string }>
+  >([]);
   const [busy, setBusy] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -167,16 +170,28 @@ export function PipelinesPanel({
     setError(null);
     setNotice(null);
     try {
+      const taskPayload = tasks
+        .map((task) => ({
+          external_task_id: task.external_task_id.trim(),
+          task_type: task.task_type.trim() || undefined,
+          depends_on_task_ids: task.depends_on
+            .split(",")
+            .map((value) => value.trim())
+            .filter(Boolean),
+        }))
+        .filter((task) => task.external_task_id.length > 0);
       const created = await createPipeline({
         name: name.trim(),
         external_dag_id: dagId.trim(),
         external_connection_ref: connectionRef.trim(),
         orchestrator: orchestrator.trim(),
         warehouse_type: warehouseType.trim(),
+        tasks: taskPayload,
       });
       setName("");
       setDagId("");
       setConnectionRef("");
+      setTasks([]);
       setShowForm(false);
       setNotice(`Pipeline "${created.name}" registered.`);
       await loadPipelines();
@@ -278,6 +293,100 @@ export function PipelinesPanel({
                   className={inputClass}
                 />
               </label>
+            </div>
+            <div className="md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-medium text-slate-700">Task definitions</p>
+                  <p className="text-xs text-slate-500">
+                    Optional. Register tasks so runs can attach task-level status and failure
+                    details.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    setTasks((current) => [
+                      ...current,
+                      { external_task_id: "", task_type: "", depends_on: "" },
+                    ])
+                  }
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  Add task
+                </Button>
+              </div>
+              {tasks.length === 0 ? (
+                <p className="mt-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                  No tasks added. You can still register the pipeline and add incidents without
+                  task definitions.
+                </p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {tasks.map((task, index) => (
+                    <div
+                      key={index}
+                      className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 sm:grid-cols-[1fr_0.8fr_1fr_auto]"
+                    >
+                      <input
+                        value={task.external_task_id}
+                        onChange={(event) =>
+                          setTasks((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, external_task_id: event.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        placeholder="Task ID (e.g. extract_customers)"
+                        aria-label={`Task ${index + 1} external task ID`}
+                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-blue-500"
+                      />
+                      <input
+                        value={task.task_type}
+                        onChange={(event) =>
+                          setTasks((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, task_type: event.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        placeholder="Type (e.g. extract)"
+                        aria-label={`Task ${index + 1} type`}
+                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-500"
+                      />
+                      <input
+                        value={task.depends_on}
+                        onChange={(event) =>
+                          setTasks((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, depends_on: event.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                        placeholder="Depends on (comma-separated)"
+                        aria-label={`Task ${index + 1} dependencies`}
+                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-blue-500"
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setTasks((current) => current.filter((_, itemIndex) => itemIndex !== index))
+                        }
+                        aria-label={`Remove task ${index + 1}`}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 md:col-span-2">
               <Button type="submit" variant="primary" disabled={busy}>
