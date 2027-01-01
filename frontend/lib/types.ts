@@ -30,6 +30,44 @@ export interface PipelineOut {
   updated_at: string;
 }
 
+export interface TaskOut {
+  id: string;
+  external_task_id: string;
+  task_type: string | null;
+  depends_on_task_ids: string[];
+}
+
+export interface PipelineDetailOut extends PipelineOut {
+  tasks: TaskOut[];
+  task_order: string[];
+}
+
+export interface TaskRunOut {
+  id: string;
+  pipeline_task_id: string;
+  external_task_run_id: string;
+  try_number: number;
+  status: string;
+  started_at: string | null;
+  ended_at: string | null;
+  log_size_bytes: number | null;
+  error_summary: string | null;
+}
+
+export interface PipelineRunOut {
+  id: string;
+  organization_id: string;
+  pipeline_id: string;
+  external_run_id: string;
+  status: string;
+  started_at: string | null;
+  ended_at: string | null;
+  run_metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  task_runs: TaskRunOut[];
+}
+
 export interface EvidenceOut {
   id: string;
   organization_id: string;

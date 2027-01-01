@@ -45,7 +45,11 @@ function validationMessage(details: unknown): string | null {
   return parts.length > 0 ? `Please check the form: ${parts.join("; ")}.` : null;
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function requestJson<T>(
+  url: string,
+  init: RequestInit,
+  authPath: string | null,
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
@@ -54,7 +58,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(`/api/v1${path}`, {
+    response = await fetch(url, {
       ...init,
       headers,
       credentials: "same-origin",
@@ -83,9 +87,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   if (
     response.status === 401 &&
-    path !== "/auth/login" &&
-    path !== "/auth/register" &&
-    path !== "/auth/me" &&
+    authPath !== null &&
+    authPath !== "/auth/login" &&
+    authPath !== "/auth/register" &&
+    authPath !== "/auth/me" &&
     typeof window !== "undefined"
   ) {
     window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
@@ -119,6 +124,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     throw new ApiError(message, response.status, code, details);
   }
   return payload as T;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return requestJson<T>(`/api/v1${path}`, init, path);
+}
+
+/** Same error handling and credentials, for same-origin Next route handlers. */
+export async function apiFetchRoot<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return requestJson<T>(path, init, null);
 }
 
 export function errorMessage(error: unknown): string {

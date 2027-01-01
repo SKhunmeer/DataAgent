@@ -1,3 +1,13 @@
+import {
+  AlertIcon,
+  CheckCircleIcon,
+  FileTextIcon,
+  InfoIcon,
+  KnowledgeIcon,
+  ShieldIcon,
+  SparkIcon,
+} from "@/components/icons";
+import { Badge, ProgressBar, StatusBadge, cn } from "@/components/ui";
 import type {
   EvidenceOut,
   InvestigationResult,
@@ -5,26 +15,26 @@ import type {
 } from "@/lib/types";
 import { excerpt, formatStatus } from "@/lib/workflows";
 
-const groundingStyles: Record<string, string> = {
-  supported: "bg-green-100 text-green-800",
-  partially_supported: "bg-amber-100 text-amber-800",
-  insufficient_evidence: "bg-zinc-200 text-zinc-800",
-  retrieval_failed: "bg-orange-100 text-orange-800",
-  generation_failed: "bg-red-100 text-red-800",
-};
-
 function KnowledgeSource({ citation }: { citation: KnowledgeCitation }) {
   return (
-    <div className="rounded-md border border-zinc-200 p-2 text-xs">
-      <p className="font-medium text-zinc-800">{citation.title}</p>
-      <p className="mt-0.5 break-all font-mono text-zinc-500">{citation.source_reference}</p>
-      <p className="mt-0.5 text-zinc-500">
+    <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs">
+      <p className="font-medium text-slate-800">{citation.title}</p>
+      <p className="mt-0.5 break-all font-mono text-[11px] text-slate-500">
+        {citation.source_reference}
+      </p>
+      <p className="mt-1 text-[11px] leading-4 text-slate-500">
         v{citation.document_version} · {citation.retrieval_method} · rank {citation.final_rank}
         {citation.section_path.length > 0 ? ` · ${citation.section_path.join(" / ")}` : ""}
         {citation.location ? ` · ${citation.location}` : ""}
       </p>
     </div>
   );
+}
+
+function confidenceTone(value: number): "green" | "amber" | "blue" {
+  if (value >= 0.75) return "green";
+  if (value >= 0.5) return "amber";
+  return "blue";
 }
 
 export function InvestigationView({
@@ -38,98 +48,154 @@ export function InvestigationView({
   const knowledgeById = new Map(
     result.retrieved_knowledge.map((item) => [item.evidence_id, item]),
   );
+  const confidence =
+    result.overall_confidence === null ? null : Math.round(result.overall_confidence * 100);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        <span
-          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-            groundingStyles[result.grounding_status] ?? "bg-zinc-200 text-zinc-800"
-          }`}
-        >
-          {formatStatus(result.grounding_status)}
-        </span>
-        <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs text-zinc-700">
+        <StatusBadge value={result.grounding_status} dot />
+        <Badge tone={result.execution_status === "success" ? "green" : "red"}>
           {result.execution_status}
-        </span>
+        </Badge>
         {result.abstained ? (
-          <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs text-zinc-700">
-            abstained
-          </span>
+          <Badge tone="amber">abstained</Badge>
         ) : null}
-        <span className="text-xs text-zinc-500">
-          model: {result.model_name}
-          {result.error_category ? ` · error: ${result.error_category}` : ""}
-        </span>
+        {result.insufficient_information ? (
+          <Badge tone="slate">insufficient information</Badge>
+        ) : null}
+        {confidence !== null ? (
+          <Badge tone={confidenceTone(result.overall_confidence ?? 0)}>
+            {confidence}% overall confidence
+          </Badge>
+        ) : null}
       </div>
 
       {result.execution_status === "failed" ? (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
-          This investigation did not complete, so no diagnosis was produced.
-          {result.error_category ? ` Error category: ${result.error_category}.` : ""}
-        </p>
+        <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800">
+          <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            This investigation did not complete, so no diagnosis was produced.
+            {result.error_category ? (
+              <span className="block font-mono text-xs">Error category: {result.error_category}</span>
+            ) : null}
+          </div>
+        </div>
       ) : null}
+
+      {result.abstained || result.grounding_status === "insufficient_evidence" ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+          <p className="flex items-center gap-2 font-semibold">
+            <AlertIcon className="h-4 w-4" />
+            {result.abstained
+              ? "Investigation abstained"
+              : "Insufficient evidence for a supported conclusion"}
+          </p>
+          <p className="mt-1 leading-6 text-amber-800">
+            {result.abstention_reason ||
+              "The model did not have enough verified evidence to support a confident root cause. Treat any hypotheses below as unconfirmed."}
+          </p>
+        </div>
+      ) : null}
+
       {result.investigation_summary ? (
-        <p className="text-sm leading-6 text-zinc-800">{result.investigation_summary}</p>
-      ) : null}
-      {result.abstention_reason ? (
-        <p className="rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
-          Abstention reason: {result.abstention_reason}
-        </p>
+        <section className="rounded-lg border border-blue-100 bg-blue-50/50 p-4">
+          <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-blue-700">
+            <SparkIcon className="h-3.5 w-3.5" />
+            Model-generated summary
+          </h4>
+          <p className="mt-2 text-sm leading-6 text-slate-800">{result.investigation_summary}</p>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Generated by {result.model_name}
+            {result.model_version ? ` (${result.model_version})` : ""}. Not verified evidence.
+          </p>
+        </section>
       ) : null}
 
       {result.ranked_root_causes.length > 0 ? (
-        <div>
-          <h4 className="text-sm font-semibold text-zinc-900">
-            Ranked root causes (model-generated)
-          </h4>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            These explanations are generated by the model. Check the cited incident evidence and
-            historical knowledge below.
-          </p>
-          <ul className="mt-2 space-y-2">
-            {result.ranked_root_causes.map((cause) => (
-              <li key={cause.root_cause_id} className="rounded-md border border-zinc-200 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-zinc-900">
-                    {cause.rank}. {cause.root_cause_label}{" "}
-                    <span className="font-mono text-xs text-zinc-500">
-                      ({cause.root_cause_id})
-                    </span>
+        <section>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                <SparkIcon className="h-4 w-4 text-blue-600" />
+                Root-cause hypotheses
+                <Badge tone="purple">model-generated</Badge>
+              </h4>
+              <p className="mt-0.5 text-xs text-slate-500">
+                These explanations are generated by the model. Validate them against the cited
+                incident evidence below.
+              </p>
+            </div>
+          </div>
+          <ul className="mt-3 space-y-2.5">
+            {result.ranked_root_causes.map((cause) => {
+              const primary = result.primary_root_cause_id === cause.root_cause_id;
+              const percent = Math.round(cause.confidence * 100);
+              return (
+                <li
+                  key={cause.root_cause_id}
+                  className={cn(
+                    "rounded-lg border p-3.5",
+                    primary ? "border-blue-200 bg-blue-50/30" : "border-slate-200 bg-white",
+                  )}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <p className="text-sm font-medium text-slate-900">
+                      <span className="mr-1 text-slate-400">#{cause.rank}</span>
+                      {cause.root_cause_label}
+                      {primary ? (
+                        <Badge tone="blue" className="ml-2 align-middle">
+                          primary
+                        </Badge>
+                      ) : null}
+                    </p>
+                    <span className="text-xs font-semibold text-slate-700">{percent}%</span>
+                  </div>
+                  <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                    {cause.root_cause_id}
                   </p>
-                  <span className="text-xs text-zinc-600">
-                    confidence: {(cause.confidence * 100).toFixed(0)}%
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-zinc-700">{cause.explanation}</p>
-                {cause.missing_information.length > 0 ? (
-                  <p className="mt-1 text-xs text-zinc-500">
-                    Missing information: {cause.missing_information.join("; ")}
-                  </p>
-                ) : null}
-              </li>
-            ))}
+                  <div className="mt-2">
+                    <ProgressBar value={cause.confidence} tone={confidenceTone(cause.confidence)} />
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-slate-700">{cause.explanation}</p>
+                  {cause.missing_information.length > 0 ? (
+                    <div className="mt-2 rounded-md bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+                      <span className="font-semibold">Missing information:</span>{" "}
+                      {cause.missing_information.join("; ")}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
-        </div>
+        </section>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-md border border-zinc-200 p-3">
-          <h4 className="text-sm font-semibold text-zinc-900">Localization</h4>
-          <p className="mt-1 text-sm text-zinc-700">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg border border-slate-200 p-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Localization · model-generated
+          </h4>
+          <p className="mt-1.5 text-sm text-slate-800">
             {result.localization.component_type && result.localization.component_id
-              ? `${result.localization.component_type}: ${result.localization.component_id} (${result.localization.status})`
-              : result.localization.status}
+              ? `${result.localization.component_type}: ${result.localization.component_id} (${formatStatus(result.localization.status)})`
+              : formatStatus(result.localization.status)}
           </p>
           {result.localization.explanation ? (
-            <p className="mt-1 text-xs text-zinc-500">{result.localization.explanation}</p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              {result.localization.explanation}
+            </p>
           ) : null}
         </div>
-        <div className="rounded-md border border-zinc-200 p-3">
-          <h4 className="text-sm font-semibold text-zinc-900">Downstream impact</h4>
-          <p className="mt-1 text-sm text-zinc-700">{result.downstream_impact.status}</p>
+        <div className="rounded-lg border border-slate-200 p-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Downstream impact · model-generated
+          </h4>
+          <p className="mt-1.5 text-sm text-slate-800">
+            {formatStatus(result.downstream_impact.status)}
+          </p>
           {result.downstream_impact.affected_targets.length > 0 ? (
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs leading-5 text-slate-500">
               Targets: {result.downstream_impact.affected_targets.join(", ")}
             </p>
           ) : null}
@@ -137,50 +203,72 @@ export function InvestigationView({
       </div>
 
       {result.evidence_claims.length > 0 ? (
-        <div>
-          <h4 className="text-sm font-semibold text-zinc-900">
-            Evidence claims and cited incident evidence
+        <section>
+          <h4 className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <ShieldIcon className="h-4 w-4 text-emerald-600" />
+            Evidence grounding
+            <Badge tone="amber">model claims</Badge>
+            <span className="text-slate-300">→</span>
+            <Badge tone="green">verified incident evidence</Badge>
           </h4>
-          <ul className="mt-2 space-y-2">
+          <p className="mt-0.5 text-xs text-slate-500">
+            Each model claim must reference stored evidence attached to this incident.
+          </p>
+          <ul className="mt-3 space-y-3">
             {result.evidence_claims.map((claim) => (
-              <li key={claim.claim_id} className="rounded-md bg-zinc-50 p-3 text-sm">
-                <p className="text-zinc-800">
-                  <span className="font-mono text-xs text-zinc-600">{claim.root_cause_id}</span> ·{" "}
-                  {claim.relationship}: {claim.reasoning}
+              <li key={claim.claim_id} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Model claim · {claim.relationship}
                 </p>
-                <ul className="mt-2 space-y-1">
+                <p className="mt-1 font-mono text-[11px] text-slate-500">
+                  root cause: {claim.root_cause_id}
+                </p>
+                <p className="mt-1.5 text-sm leading-6 text-slate-800">{claim.reasoning}</p>
+                <ul className="mt-3 space-y-2">
                   {claim.cited_evidence_ids.map((evidenceId) => {
                     const cited = evidenceById.get(evidenceId);
                     if (!cited) {
                       return (
                         <li
                           key={evidenceId}
-                          className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"
+                          className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900"
                         >
-                          Unrecognized evidence reference{" "}
-                          <span className="break-all font-mono">{evidenceId}</span>; it is not
-                          attached to this incident.
+                          <AlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span className="break-all">
+                            Unrecognized evidence reference{" "}
+                            <span className="font-mono">{evidenceId}</span>. It is not attached
+                            to this incident.
+                          </span>
                         </li>
                       );
                     }
-                    const citedExcerpt = excerpt(cited.content, 360);
+                    const citedExcerpt = excerpt(cited.content, 420);
                     return (
-                      <li key={evidenceId} className="rounded border border-zinc-200 bg-white p-2">
-                        <p className="text-xs font-medium text-zinc-900">{cited.title}</p>
-                        <p className="text-xs text-zinc-500">
-                          {cited.evidence_type} · source: {cited.source}
+                      <li
+                        key={evidenceId}
+                        className="rounded-md border border-emerald-200 bg-white p-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-600" />
+                          <p className="text-xs font-semibold text-slate-900">{cited.title}</p>
+                          <Badge tone="green">verified incident evidence</Badge>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {formatStatus(cited.evidence_type)} · source: {cited.source}
                           {cited.source_ref ? ` · ${cited.source_ref}` : ""}
                         </p>
                         {citedExcerpt ? (
-                          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-zinc-50 p-2 text-xs text-zinc-700">
+                          <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-2 font-mono text-[11px] leading-5 text-slate-700">
                             {citedExcerpt}
                           </pre>
                         ) : cited.content_ref ? (
-                          <p className="mt-1 break-all text-xs text-zinc-500">
-                            Content reference: {cited.content_ref}
+                          <p className="mt-1 break-all font-mono text-[11px] text-slate-500">
+                            {cited.content_ref}
                           </p>
                         ) : (
-                          <p className="mt-1 text-xs text-zinc-500">No content excerpt stored.</p>
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            No content excerpt stored.
+                          </p>
                         )}
                       </li>
                     );
@@ -189,22 +277,27 @@ export function InvestigationView({
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
 
       {result.knowledge_claims.length > 0 ? (
-        <div>
-          <h4 className="text-sm font-semibold text-zinc-900">
+        <section>
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <KnowledgeIcon className="h-4 w-4 text-blue-600" />
             Historical knowledge claims
+            <Badge tone="blue">historical context · not incident evidence</Badge>
           </h4>
-          <ul className="mt-2 space-y-2">
+          <ul className="mt-3 space-y-3">
             {result.knowledge_claims.map((claim) => (
-              <li key={claim.claim_id} className="rounded-md bg-zinc-50 p-3 text-sm">
-                <p className="text-zinc-800">
-                  <span className="font-mono text-xs text-zinc-600">{claim.root_cause_id}</span> ·{" "}
-                  {claim.relationship}: {claim.reasoning}
+              <li key={claim.claim_id} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Model claim · {claim.relationship}
                 </p>
-                <ul className="mt-2 space-y-1">
+                <p className="mt-1 font-mono text-[11px] text-slate-500">
+                  root cause: {claim.root_cause_id}
+                </p>
+                <p className="mt-1.5 text-sm leading-6 text-slate-800">{claim.reasoning}</p>
+                <ul className="mt-2.5 grid gap-2 sm:grid-cols-2">
                   {claim.cited_knowledge_ids.map((knowledgeId) => {
                     const citation = knowledgeById.get(knowledgeId);
                     if (!citation) {
@@ -228,37 +321,51 @@ export function InvestigationView({
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
 
       {result.retrieved_knowledge.length > 0 ? (
-        <div>
-          <h4 className="text-sm font-semibold text-zinc-900">
+        <section>
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <FileTextIcon className="h-4 w-4 text-slate-500" />
             Retrieved historical knowledge
+            <Badge tone="slate">not proof about this incident</Badge>
           </h4>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Historical context only; it is not proof about the current incident.
-          </p>
-          <ul className="mt-2 space-y-1">
+          <ul className="mt-2.5 grid gap-2 sm:grid-cols-2">
             {result.retrieved_knowledge.map((citation) => (
               <li key={`${citation.evidence_id}-${citation.final_rank}`}>
                 <KnowledgeSource citation={citation} />
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
 
       {result.limitations.length > 0 ? (
-        <div>
-          <h4 className="text-sm font-semibold text-zinc-900">Limitations</h4>
-          <ul className="mt-1 list-disc pl-5 text-sm text-zinc-600">
+        <section className="rounded-lg border border-slate-200 p-3.5">
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <InfoIcon className="h-4 w-4 text-slate-500" />
+            Limitations
+          </h4>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-slate-600">
             {result.limitations.map((item, index) => (
               <li key={index}>{item}</li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
+
+      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+        <span>Model: {result.model_name}</span>
+        {result.latency_ms !== null ? <span>Latency: {result.latency_ms.toFixed(0)} ms</span> : null}
+        {typeof result.input_tokens === "number" ? (
+          <span>Input tokens: {result.input_tokens}</span>
+        ) : null}
+        {typeof result.output_tokens === "number" ? (
+          <span>Output tokens: {result.output_tokens}</span>
+        ) : null}
+        <span>Contract: {result.result_version}</span>
+      </div>
     </div>
   );
 }

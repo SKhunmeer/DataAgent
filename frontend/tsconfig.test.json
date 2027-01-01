@@ -13,5 +13,5 @@
     "noEmit": false,
     "incremental": false
   },
-  "include": ["lib/api.ts", "lib/workflows.ts", "tests/**/*.test.ts"]
+  "include": ["lib/api.ts", "lib/workflows.ts", "lib/evaluation.ts", "tests/**/*.test.ts"]
 }

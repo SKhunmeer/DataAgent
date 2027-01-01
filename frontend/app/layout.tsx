@@ -14,8 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DataSentinel — Pipeline Incident Investigation",
-  description: "Investigate failed data pipelines with grounded evidence.",
+  title: "DataAgent — Pipeline Incident Intelligence",
+  description:
+    "Investigate failed data pipelines with verified evidence, historical knowledge, and transparent AI conclusions.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
