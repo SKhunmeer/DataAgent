@@ -47,7 +47,7 @@ class RetrievalQuery(StrictRAGModel):
 
 
 class RetrievalDataset(StrictRAGModel):
-    dataset_version: Literal["rag-v1", "rag-v2", "rag-v3", "rag-v4"]
+    dataset_version: Literal["rag-v1", "rag-v2", "rag-v3", "rag-v4", "rag-v5"]
     documents: list[RetrievalDocument] = Field(min_length=1, max_length=10_000)
     queries: list[RetrievalQuery] = Field(min_length=10, max_length=1_000)
 
@@ -74,8 +74,18 @@ class QueryMetrics(StrictRAGModel):
     missing_relevant_chunk_ids: list[str]
 
 
+RetrievalStrategyName = Literal[
+    "dense",
+    "sparse",
+    "hybrid",
+    "hybrid_reranked",
+    "hybrid_mmr",
+    "hybrid_reranked_mmr",
+]
+
+
 class StrategyMetrics(StrictRAGModel):
-    strategy: Literal["dense", "sparse", "hybrid", "hybrid_reranked", "mmr"]
+    strategy: RetrievalStrategyName
     query_count: int
     precision_at_k: float | None
     recall_at_k: float | None
@@ -92,12 +102,13 @@ class StrategyMetrics(StrictRAGModel):
     tenant_filter_correctness: float | None
     mean_retrieval_latency_ms: float | None = None
     p95_retrieval_latency_ms: float | None = None
+    executed_components: list[str] = Field(default_factory=list)
     per_query: list[QueryMetrics]
 
 
 class SplitStrategyMetrics(StrictRAGModel):
     split: Literal["dev", "heldout"]
-    strategy: Literal["dense", "sparse", "hybrid", "hybrid_reranked", "mmr"]
+    strategy: RetrievalStrategyName
     query_count: int
     precision_at_k: float | None
     recall_at_k: float | None
@@ -121,8 +132,13 @@ class RAGEvaluationReport(StrictRAGModel):
     evaluation_mode: Literal[
         "deterministic_test_double",
         "postgres_production_path_test_double",
+        "postgres_production_path_live_embedding_provider",
         "live_embedding_provider",
     ] = "deterministic_test_double"
+    embedding_provider_kind: Literal["synthetic_test_double", "configured_provider"] = (
+        "synthetic_test_double"
+    )
+    embedding_is_synthetic: bool = True
     dataset_version: str
     evaluator_version: str = RAG_EVALUATOR_VERSION
     evaluated_at: datetime

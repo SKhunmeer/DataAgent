@@ -258,10 +258,20 @@ class RetrievedKnowledge(RAGModel):
     distinction: Literal["historical_knowledge"] = "historical_knowledge"
 
 
+RetrievalStrategy = Literal[
+    "dense",
+    "sparse",
+    "hybrid",
+    "hybrid_reranked",
+    "hybrid_mmr",
+    "hybrid_reranked_mmr",
+]
+
+
 class RetrievalTrace(RAGModel):
     original_query: str
     transformed_queries: list[str]
-    strategy: Literal["dense", "sparse", "hybrid", "hybrid_reranked", "mmr"]
+    strategy: RetrievalStrategy
     tenant_id: UUID
     candidate_count: int
     final_count: int
@@ -273,6 +283,7 @@ class RetrievalTrace(RAGModel):
     rerank_failed: bool = False
     relevance_filtered_count: int = Field(default=0, ge=0)
     error_categories: list[str] = Field(default_factory=list)
+    executed_components: list[str] = Field(default_factory=list)
 
 
 class RetrievalResponse(RAGModel):

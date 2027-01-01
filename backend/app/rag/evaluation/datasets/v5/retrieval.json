@@ -1,0 +1,4387 @@
+{
+  "dataset_version": "rag-v5",
+  "documents": [
+    {
+      "chunk_id": "sql-unique-violation",
+      "document_id": "sql-unique-violation",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "PostgreSQL SQLSTATE 23505 unique violation",
+      "content": "SQLSTATE 23505 unique_violation means a row duplicates an existing unique key. The orders_pk constraint on orders(order_id) rejected a duplicate order_id during the nightly load; deduplicate the input or use ON CONFLICT.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest",
+        "schema_identifier": "orders_v2"
+      }
+    },
+    {
+      "chunk_id": "sql-check-constraint",
+      "document_id": "sql-check-constraint",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 23514 check constraint violation",
+      "content": "SQLSTATE 23514 check_violation means a row fails a CHECK constraint. The amount_check constraint on payments.amount rejects negative amounts; fix the source value or quarantine the row.",
+      "metadata": {
+        "pipeline_identifier": "payments_load"
+      }
+    },
+    {
+      "chunk_id": "sql-fk-violation",
+      "document_id": "sql-fk-violation",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 23503 foreign key violation",
+      "content": "SQLSTATE 23503 foreign_key_violation means a referenced parent row does not exist. The orders_customer_fk constraint failed because customer_id has no matching row in customers; load the missing parent record first.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sql-not-null",
+      "document_id": "sql-not-null",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 23502 not null violation",
+      "content": "SQLSTATE 23502 not_null_violation means a required column received NULL. The orders.customer_id column is NOT NULL and failed with customer_id_null_check; quarantine rows with a missing customer id.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sql-undefined-table",
+      "document_id": "sql-undefined-table",
+      "tenant_key": "org-a",
+      "source_type": "schema_documentation",
+      "title": "SQLSTATE 42P01 undefined table",
+      "content": "SQLSTATE 42P01 undefined_table means the relation does not exist. relation analytics.customer_segments does not exist because the segment model has not been created in this warehouse schema.",
+      "metadata": {
+        "pipeline_identifier": "customer_segments"
+      }
+    },
+    {
+      "chunk_id": "sql-undefined-column",
+      "document_id": "sql-undefined-column",
+      "tenant_key": "org-a",
+      "source_type": "schema_documentation",
+      "title": "SQLSTATE 42703 undefined column",
+      "content": "SQLSTATE 42703 undefined_column means a column is missing from the relation. column customers.customer_tier does not exist after schema revision 4 removed it from the customer export.",
+      "metadata": {
+        "pipeline_identifier": "customer_mart"
+      }
+    },
+    {
+      "chunk_id": "sql-deadlock",
+      "document_id": "sql-deadlock",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 40P01 deadlock detected",
+      "content": "SQLSTATE 40P01 deadlock_detected occurs when concurrent transactions lock orders and order_items in conflicting order. Retry the transaction with consistent lock ordering.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sql-serialization",
+      "document_id": "sql-serialization",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 40001 serialization failure",
+      "content": "SQLSTATE 40001 serialization_failure means a serializable transaction was rolled back because a concurrent transaction changed a row. Retry the transaction from the start; it differs from a deadlock.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sql-statement-timeout",
+      "document_id": "sql-statement-timeout",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 57014 statement timeout",
+      "content": "SQLSTATE 57014 query_canceled with canceling statement due to statement timeout means the statement exceeded statement_timeout. Reduce scanned data or raise the timeout for the maintenance query.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sql-lock-guide-long",
+      "document_id": "sql-lock-guide-long",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "PostgreSQL lock troubleshooting guide",
+      "content": "PostgreSQL lock troubleshooting guide. A blocked data pipeline can fail with several lock-related errors that look similar but require different actions. Always start by identifying the exact SQLSTATE and the relation and transaction named in the database log. The source of a lock wait is often a long-running transaction or an open cursor that holds a row or table lock.\n\nFor row-level contention, two transactions that update the same row can wait on one another. When the database detects a cycle, PostgreSQL terminates one transaction with SQLSTATE 40P01 deadlock_detected. The correct response is to retry the failed transaction and to make lock acquisition order consistent across concurrent jobs; changing lock_timeout does not remove the cycle.\n\nTable-level changes take stronger locks. An ALTER TABLE or migration that needs an ACCESS EXCLUSIVE lock waits for all readers and writers to finish. If the table has a long-running query, the migration fails when lock_timeout expires. The safe procedure for migration 0042_add_invoice_status is to find blocking sessions on invoices, cancel only the blocking work, and rerun the migration. Never edit the schema_migrations version table by hand to bypass the failure.\n\nAlways capture the lock wait context before changing anything: record the blocked statement, the waiting PID, the blocking PID, and how long the transaction has been idle. A migration that needs an ACCESS EXCLUSIVE lock is especially sensitive to any open transaction on the table, even one that is only reading. Cancel the blocking query first, confirm the lock is released, and only then rerun the migration. If the lock wait recurs, move the migration to a maintenance window or shorten transaction duration.\n\nFor monitoring, query pg_locks together with pg_stat_activity to see granted and waiting locks. Record the exact SQLSTATE from the application error, because 40P01, 55P03, and 57014 have different root causes and different remedies. A lock timeout configured on the session limits how long a statement waits. When a statement cannot acquire a lock before that timeout, PostgreSQL cancels it with SQLSTATE 55P03 lock_not_available. This means the lock could not be acquired before lock_timeout expired; inspect and end the blocking session or schedule the job outside the busy window. SQLSTATE 55P03 is not a deadlock and should not be retried immediately in a tight loop.\n\nIf a lock wait is caused by an idle transaction, terminate the idle session only after confirming the application owner. Review long-running maintenance statements before scheduling migrations against a busy table.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "sql-pool-exhausted",
+      "document_id": "sql-pool-exhausted",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Connection pool exhaustion",
+      "content": "Connection pool exhaustion occurs when all PgBouncer pool slots are busy. wait_event client waits for a server connection and errors mention remaining connection slots reserved; check pool_size, max_client_conn and long-running transactions.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sql-connect-timeout",
+      "document_id": "sql-connect-timeout",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Database connection timeout",
+      "content": "A database connection timeout means connect_timeout expired before a new PostgreSQL connection was established. Active sessions are saturated or the network is slow; it differs from a statement timeout after connection.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sql-invalid-uuid",
+      "document_id": "sql-invalid-uuid",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 22P02 invalid text representation",
+      "content": "SQLSTATE 22P02 invalid_text_representation means a value cannot be cast to the column type. invalid input syntax for type uuid occurred while loading raw staging rows with a non-UUID order_id.",
+      "metadata": {
+        "pipeline_identifier": "orders_raw"
+      }
+    },
+    {
+      "chunk_id": "sql-value-too-long",
+      "document_id": "sql-value-too-long",
+      "tenant_key": "org-a",
+      "source_type": "schema_documentation",
+      "title": "SQLSTATE 22001 string data right truncation",
+      "content": "SQLSTATE 22001 string_data_right_truncation means the value is longer than the target column. customer_email exceeded varchar(32); widen the column or reject overlong values before load.",
+      "metadata": {
+        "schema_identifier": "customers_v1"
+      }
+    },
+    {
+      "chunk_id": "sql-division-zero",
+      "document_id": "sql-division-zero",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 22012 division by zero",
+      "content": "SQLSTATE 22012 division_by_zero occurs when a calculation divides by zero. average_order_value divides total revenue by order count and fails when a partition has zero completed orders.",
+      "metadata": {
+        "pipeline_identifier": "customer_analytics"
+      }
+    },
+    {
+      "chunk_id": "sql-syntax-error",
+      "document_id": "sql-syntax-error",
+      "tenant_key": "org-a",
+      "source_type": "transformation_documentation",
+      "title": "SQLSTATE 42601 syntax error",
+      "content": "SQLSTATE 42601 syntax_error means the SQL text could not be parsed. syntax error at or near FROM in the transformation model usually means a missing comma or extra keyword in the SELECT list.",
+      "metadata": {
+        "pipeline_identifier": "transformation"
+      }
+    },
+    {
+      "chunk_id": "pe-task-dependency",
+      "document_id": "pe-task-dependency",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Task dependency failure customer_dimension_refresh",
+      "content": "The fact_aggregation task depends on customer_dimension_refresh succeeding first. A failed upstream customer_dimension_refresh blocks dependent fact tasks and marks fact_aggregation upstream_failed.",
+      "metadata": {
+        "pipeline_identifier": "customer_analytics"
+      }
+    },
+    {
+      "chunk_id": "pe-upstream-failed",
+      "document_id": "pe-upstream-failed",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Airflow upstream_failed state",
+      "content": "In Airflow, upstream_failed means the task was skipped because an upstream task failed; it does not mean this task executed and raised an error. Check the upstream task that actually failed before investigating this task.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "pe-wrong-join",
+      "document_id": "pe-wrong-join",
+      "tenant_key": "org-a",
+      "source_type": "transformation_documentation",
+      "title": "Transformation join key bug",
+      "content": "Joining orders to order_items on customer_id instead of order_id duplicates revenue rows and inflates totals. The transformation must join on order_id to avoid fan-out.",
+      "metadata": {
+        "pipeline_identifier": "customer_analytics"
+      }
+    },
+    {
+      "chunk_id": "pe-dag-cycle",
+      "document_id": "pe-dag-cycle",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Airflow circular dependency",
+      "content": "A DAG import fails with a circular dependency error when tasks depend on each other in a cycle. Break the cycle in the dependency graph; Airflow cannot order tasks in a cycle.",
+      "metadata": {
+        "pipeline_identifier": "billing_daily"
+      }
+    },
+    {
+      "chunk_id": "pe-retry-exhausted",
+      "document_id": "pe-retry-exhausted",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Airflow task retries exhausted",
+      "content": "When a task reaches max_tries 3, Airflow marks it failed after the last retry attempt. Inspect each try's log for the recurring error instead of retrying manually.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "pe-execution-timeout",
+      "document_id": "pe-execution-timeout",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Airflow execution_timeout",
+      "content": "The execution_timeout setting kills a task that runs longer than allowed and marks it failed. A running task terminated at the configured limit is an execution timeout, not a transient retry.",
+      "metadata": {
+        "pipeline_identifier": "billing_daily"
+      }
+    },
+    {
+      "chunk_id": "pe-bash-exit",
+      "document_id": "pe-bash-exit",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "BashOperator exit code 2",
+      "content": "BashOperator failed with exit code 2 because the command was not found. Exit code 127 is also command not found; exit code 2 from the shell indicates a usage or syntax error in the command.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "pe-empty-extract",
+      "document_id": "pe-empty-extract",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Empty extract zero rows",
+      "content": "The extract task completed but returned zero rows for the expected partition. Treat an empty extract as a data availability failure when downstream tasks require a non-empty partition.",
+      "metadata": {
+        "pipeline_identifier": "event_ingest"
+      }
+    },
+    {
+      "chunk_id": "pe-dataset-trigger",
+      "document_id": "pe-dataset-trigger",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Airflow dataset trigger not ready",
+      "content": "A DAG scheduled on a dataset did not start because the producer has not marked the dataset event ready. Check the producing DAG run and the dataset trigger state.",
+      "metadata": {
+        "pipeline_identifier": "event_ingest"
+      }
+    },
+    {
+      "chunk_id": "pe-sensor-timeout",
+      "document_id": "pe-sensor-timeout",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Sensor poke timeout",
+      "content": "A sensor failed with poke timeout after exceeding timeout seconds while the condition stayed false. Increase the window only after confirming the upstream object is expected.",
+      "metadata": {
+        "pipeline_identifier": "event_ingest"
+      }
+    },
+    {
+      "chunk_id": "pe-active-run",
+      "document_id": "pe-active-run",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Active pipeline run conflict",
+      "content": "A second queued or running run for the same pipeline conflicts with the partial unique index and returns active_run_exists. Wait for or cancel the active run before starting another.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "pe-zombie-heartbeat",
+      "document_id": "pe-zombie-heartbeat",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Scheduler marked task failed zombie",
+      "content": "When a task loses its heartbeat, the scheduler marks it as failed zombie. The worker may still be running the task, so check worker health and the heartbeat interval.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "dq-null-key",
+      "document_id": "dq-null-key",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Null customer_id quality check",
+      "content": "The orders quality check flags rows with a missing customer_id. These rows violate the non-null customer key contract and must be quarantined before reload.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest",
+        "schema_identifier": "orders_v2"
+      }
+    },
+    {
+      "chunk_id": "dq-duplicate-business",
+      "document_id": "dq-duplicate-business",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Duplicate business key order_id",
+      "content": "Duplicate detection flags repeated order_id values in the same partition even when each row has a different warehouse surrogate key. Deduplicate on the business key order_id.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "dq-malformed-date",
+      "document_id": "dq-malformed-date",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Malformed business_date values",
+      "content": "business_date must be an ISO 8601 calendar date. Values such as 2025-13-40 are malformed input records and fail date parsing; quarantine them.",
+      "metadata": {
+        "schema_identifier": "event_v3"
+      }
+    },
+    {
+      "chunk_id": "dq-negative-quantity",
+      "document_id": "dq-negative-quantity",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Negative order quantity",
+      "content": "The quantity check rejects order lines where quantity is below zero. Negative quantity values indicate a credit or returns feed and must be quarantined from the sales load.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "dq-currency",
+      "document_id": "dq-currency",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Unsupported currency code USX",
+      "content": "The payments contract accepts ISO 4217 currency codes USD, EUR, GBP and CAD. USX is not a valid ISO 4217 code and must be quarantined before contract validation.",
+      "metadata": {
+        "pipeline_identifier": "payments_load"
+      }
+    },
+    {
+      "chunk_id": "dq-timestamp-offset",
+      "document_id": "dq-timestamp-offset",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Missing UTC offset in event_timestamp",
+      "content": "event_timestamp must be an ISO 8601 timestamp with an explicit UTC offset. Values without an offset fail timestamp validation and must not be normalized silently.",
+      "metadata": {
+        "schema_identifier": "event_v3"
+      }
+    },
+    {
+      "chunk_id": "dq-range-percent",
+      "document_id": "dq-range-percent",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Percentage range validation",
+      "content": "conversion_rate must be between 0 and 100. A value of 150 is out of range and fails the percentage quality check.",
+      "metadata": {
+        "pipeline_identifier": "marketing_funnel"
+      }
+    },
+    {
+      "chunk_id": "dq-orphan-fact",
+      "document_id": "dq-orphan-fact",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Orphan fact rows",
+      "content": "Orphan fact rows reference a customer_id that is absent from the customer dimension. Referential integrity checks flag these rows after the dimension load.",
+      "metadata": {
+        "pipeline_identifier": "customer_analytics"
+      }
+    },
+    {
+      "chunk_id": "dq-row-count",
+      "document_id": "dq-row-count",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Row count deviation threshold",
+      "content": "The row count check fails when the loaded row count deviates more than 40 percent from the seven-day baseline. A dropped customer_mart row count triggers this threshold.",
+      "metadata": {
+        "pipeline_identifier": "customer_mart"
+      }
+    },
+    {
+      "chunk_id": "dq-freshness",
+      "document_id": "dq-freshness",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Source freshness SLA",
+      "content": "Freshness validation fails when the newest source record is older than the 6 hour SLA. A stale source partition should block downstream publication.",
+      "metadata": {
+        "pipeline_identifier": "event_ingest"
+      }
+    },
+    {
+      "chunk_id": "dq-contract-tier",
+      "document_id": "dq-contract-tier",
+      "tenant_key": "org-a",
+      "source_type": "data_contract",
+      "title": "Customer tier contract validation",
+      "content": "The customer_mart contract requires customers.customer_tier. Data quality contract validation flags the mart when customer_tier is missing from the contract output.",
+      "metadata": {
+        "pipeline_identifier": "customer_mart"
+      }
+    },
+    {
+      "chunk_id": "dq-log-redaction",
+      "document_id": "dq-log-redaction",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "PII redaction in task logs",
+      "content": "Task logs must not contain raw customer email addresses. The logging redaction filter masks email addresses and other sensitive values before shipping logs.",
+      "metadata": {
+        "pipeline_identifier": "observability"
+      }
+    },
+    {
+      "chunk_id": "in-08006",
+      "document_id": "in-08006",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 08006 connection failure",
+      "content": "SQLSTATE 08006 connection_failure means an established PostgreSQL connection ended unexpectedly during a transaction. Check database failover events and network stability; it differs from an initial refusal.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "in-08001",
+      "document_id": "in-08001",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "SQLSTATE 08001 connection refused",
+      "content": "SQLSTATE 08001 with connection refused means the client could not reach the PostgreSQL listener. Check host, port, listener health and firewall rules.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "in-dns",
+      "document_id": "in-dns",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "DNS hostname resolution failure",
+      "content": "could not translate host name warehouse.internal to address indicates DNS resolution failure. Verify the service name, search domain and DNS resolver before retrying the task.",
+      "metadata": {
+        "pipeline_identifier": "warehouse"
+      }
+    },
+    {
+      "chunk_id": "in-tls",
+      "document_id": "in-tls",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "TLS certificate verification failure",
+      "content": "TLS certificate verify failed means the PostgreSQL or API server certificate is not trusted by the client. Install the correct CA certificate; this is not a network connection refusal.",
+      "metadata": {
+        "pipeline_identifier": "warehouse"
+      }
+    },
+    {
+      "chunk_id": "in-s3",
+      "document_id": "in-s3",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "S3 object store throttling",
+      "content": "S3 SlowDown 503 responses mean object store request throttling. Apply exponential backoff and reduce concurrent uploads before retrying the extract.",
+      "metadata": {
+        "pipeline_identifier": "event_ingest"
+      }
+    },
+    {
+      "chunk_id": "in-disk",
+      "document_id": "in-disk",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Disk full no space left",
+      "content": "no space left on device means the local volume is full. A full disk stops log writes and temporary files; clean old files or expand the volume.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "in-node-pending",
+      "document_id": "in-node-pending",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Pod pending insufficient resources",
+      "content": "A Kubernetes pod remains Pending with insufficient memory when no node can satisfy its memory request. The scheduler event Insufficient memory is a resource scheduling failure, not an application crash.",
+      "metadata": {
+        "pipeline_identifier": "kubernetes"
+      }
+    },
+    {
+      "chunk_id": "in-redis",
+      "document_id": "in-redis",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Redis wake-up unavailable",
+      "content": "When Redis is unreachable with connection refused, the job worker logs a wake-up failure and falls back to PostgreSQL polling. Jobs are still processed from the jobs table.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "in-lb-502",
+      "document_id": "in-lb-502",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Load balancer 502 bad gateway",
+      "content": "HTTP 502 bad gateway from the load balancer means the upstream service is unhealthy or not listening. Check upstream readiness and restart status.",
+      "metadata": {
+        "pipeline_identifier": "ingress"
+      }
+    },
+    {
+      "chunk_id": "in-egress",
+      "document_id": "in-egress",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Network egress firewall timeout",
+      "content": "A connection timed out to an external API when the egress firewall drops traffic. Requests never reach the remote server; verify firewall allow-list rules.",
+      "metadata": {
+        "pipeline_identifier": "attribution_load"
+      }
+    },
+    {
+      "chunk_id": "in-warehouse-limit",
+      "document_id": "in-warehouse-limit",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Warehouse connection limit exceeded",
+      "content": "The warehouse rejected new sessions because max connections 200 was exceeded. Reduce concurrency or use a connection pooler.",
+      "metadata": {
+        "pipeline_identifier": "warehouse"
+      }
+    },
+    {
+      "chunk_id": "in-packet-loss",
+      "document_id": "in-packet-loss",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Intermittent packet loss",
+      "content": "Intermittent packet loss on the proxy path causes TCP resets and partial requests. Check network metrics and proxy health.",
+      "metadata": {
+        "pipeline_identifier": "proxy"
+      }
+    },
+    {
+      "chunk_id": "sm-migration-lock",
+      "document_id": "sm-migration-lock",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Migration 0042 lock timeout",
+      "content": "Migration 0042_add_invoice_status failed when ALTER TABLE timed out waiting for an ACCESS EXCLUSIVE lock on invoices. End blocking sessions and rerun the migration; do not mark the revision applied manually.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "sm-dirty-state",
+      "document_id": "sm-dirty-state",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Schema migrations dirty state",
+      "content": "A schema_migrations dirty revision means a migration failed midway. Repairing the table by hand is obsolete and unsafe; fix the failed migration and rerun from the recorded revision.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "sm-duplicate-heads",
+      "document_id": "sm-duplicate-heads",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Alembic multiple revision heads",
+      "content": "Multiple alembic revision heads appear when two migrations share the same down_revision. Create a merge revision or fix the dependency chain before upgrading.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "sm-column-rename",
+      "document_id": "sm-column-rename",
+      "tenant_key": "org-a",
+      "source_type": "schema_documentation",
+      "title": "Column rename backward incompatibility",
+      "content": "Renaming order_total to net_amount is a backward-incompatible change. Downstream queries that still select order_total fail after the rename; add a compatibility view or coordinate the deploy.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sm-drift-removed",
+      "document_id": "sm-drift-removed",
+      "tenant_key": "org-a",
+      "source_type": "schema_documentation",
+      "title": "Source schema removed customer_tier",
+      "content": "Schema drift detected because upstream schema revision 4 removed customers.customer_tier. Restore the column or update the downstream customer_mart contract.",
+      "metadata": {
+        "pipeline_identifier": "customer_mart"
+      }
+    },
+    {
+      "chunk_id": "sm-drift-new-column",
+      "document_id": "sm-drift-new-column",
+      "tenant_key": "org-a",
+      "source_type": "schema_documentation",
+      "title": "Unexpected new source column",
+      "content": "The source added a new column not present in the published contract. Unexpected columns are schema drift; update the contract intentionally or ignore the column.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    },
+    {
+      "chunk_id": "sm-not-null-no-default",
+      "document_id": "sm-not-null-no-default",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Adding NOT NULL column without default",
+      "content": "Adding a NOT NULL column to a populated table without a default fails for existing rows. Backfill the column or add it nullable first.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "sm-registry-incompat",
+      "document_id": "sm-registry-incompat",
+      "tenant_key": "org-a",
+      "source_type": "schema_documentation",
+      "title": "Schema registry compatibility check",
+      "content": "The schema registry rejects a change that removes a required field when backward compatibility is enabled. Use a new schema version or keep the field.",
+      "metadata": {
+        "pipeline_identifier": "schema_registry"
+      }
+    },
+    {
+      "chunk_id": "sm-downgrade-data-loss",
+      "document_id": "sm-downgrade-data-loss",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Migration downgrade data loss",
+      "content": "A downgrade that drops a column deletes its data permanently. Downgrade is unsafe after a destructive migration; restore from backup or forward-fix instead.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "sm-online-type-change",
+      "document_id": "sm-online-type-change",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Large table type change lock",
+      "content": "Changing the type of a large table column rewrites the table and holds a long lock. Use an online migration pattern with backfill and swap.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "wj-crashloop",
+      "document_id": "wj-crashloop",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Worker CrashLoopBackOff exit 137",
+      "content": "CrashLoopBackOff with exit code 137 and restart count above zero means the worker process was killed after startup, often by memory limit. Inspect previous container logs and termination reason.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-lease-expired",
+      "document_id": "wj-lease-expired",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Expired job lease reclaimed",
+      "content": "When a worker lease expires, another worker may reclaim the running job using locked_at and lease seconds. The original worker is fenced out and cannot complete the job.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-retry-exhausted",
+      "document_id": "wj-retry-exhausted",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Job retry exhausted",
+      "content": "A job that fails after max_attempts is marked failed as a dead letter. Check last_error and backoff history before requeueing.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-heartbeat",
+      "document_id": "wj-heartbeat",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Missing worker heartbeat",
+      "content": "A worker must extend its job lease with heartbeats. If the heartbeat stops, the lease becomes stale and another worker reclaims the job.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-sigterm",
+      "document_id": "wj-sigterm",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Worker SIGTERM shutdown",
+      "content": "On SIGTERM a worker should finish the active task before exit. A clean shutdown differs from a crash loop with repeated restart count.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-celery-prefork",
+      "document_id": "wj-celery-prefork",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Celery prefork child killed",
+      "content": "A Celery prefork worker child killed by the kernel usually ran out of memory. Limit worker concurrency or memory per child and inspect the OOM termination reason.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-no-handler",
+      "document_id": "wj-no-handler",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Missing job handler",
+      "content": "A job fails permanently with no handler registered for its job type. Deploy a worker that registers the handler or correct the job type.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-idempotency",
+      "document_id": "wj-idempotency",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Duplicate job delivery idempotency",
+      "content": "A duplicate job delivery can happen when a lease expires or an enqueue is retried. Handlers must be idempotent and reload authoritative state before changing rows.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-backoff",
+      "document_id": "wj-backoff",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Job waiting in retry backoff",
+      "content": "After a failed attempt the job returns to queued with a run_after time in the future. The worker does not claim it until run_after passes; this is not a stuck job.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "wj-max-attempts-config",
+      "document_id": "wj-max-attempts-config",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Job max attempts configuration",
+      "content": "A job with max_attempts set to 1 moves directly to terminal failed after its first error. No retry is scheduled; increase max_attempts if the error is transient.",
+      "metadata": {
+        "pipeline_identifier": "worker"
+      }
+    },
+    {
+      "chunk_id": "au-42501",
+      "document_id": "au-42501",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "SQLSTATE 42501 insufficient privilege",
+      "content": "SQLSTATE 42501 insufficient_privilege means permission denied for the relation or schema. Check role membership and grant history before retrying the query.",
+      "metadata": {
+        "pipeline_identifier": "finance_load"
+      }
+    },
+    {
+      "chunk_id": "au-snowflake-usage",
+      "document_id": "au-snowflake-usage",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Snowflake role schema USAGE missing",
+      "content": "permission denied for schema ANALYTICS when role TRANSFORM_ROLE lacks USAGE on schema ANALYTICS. Grant USAGE on ANALYTICS to the role.",
+      "metadata": {
+        "pipeline_identifier": "finance_load"
+      }
+    },
+    {
+      "chunk_id": "au-expired-key",
+      "document_id": "au-expired-key",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Expired access key 401",
+      "content": "An expired warehouse access key returns HTTP 401 authentication rejected. This differs from SQLSTATE 42501 privilege denial after a successful login.",
+      "metadata": {
+        "pipeline_identifier": "warehouse"
+      }
+    },
+    {
+      "chunk_id": "au-session-expired",
+      "document_id": "au-session-expired",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Session invalid or expired",
+      "content": "The DataSentinel API returns 401 invalid_session when the ds_session cookie is missing, expired or revoked. Sign in again to obtain a new session.",
+      "metadata": {
+        "pipeline_identifier": "api"
+      }
+    },
+    {
+      "chunk_id": "au-403-role",
+      "document_id": "au-403-role",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Insufficient role 403",
+      "content": "The API returns 403 insufficient_role when a member tries to create a pipeline. Owners and admins can write pipeline resources; members can read.",
+      "metadata": {
+        "pipeline_identifier": "api"
+      }
+    },
+    {
+      "chunk_id": "au-tenant-404",
+      "document_id": "au-tenant-404",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Cross-tenant lookup 404",
+      "content": "A lookup for a resource in another organization returns 404 resource_not_found. Tenant isolation filters by organization_id and does not reveal that the resource exists.",
+      "metadata": {
+        "pipeline_identifier": "api"
+      }
+    },
+    {
+      "chunk_id": "au-redaction",
+      "document_id": "au-redaction",
+      "tenant_key": "org-a",
+      "source_type": "architecture",
+      "title": "Task log redaction",
+      "content": "Credential-shaped values and API key values are masked before task logs are stored or shown. The redaction filter removes Bearer-like authorization values and key-value secrets.",
+      "metadata": {
+        "pipeline_identifier": "observability"
+      }
+    },
+    {
+      "chunk_id": "au-revoked-grant",
+      "document_id": "au-revoked-grant",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Revoked SELECT grant",
+      "content": "A revoked warehouse SELECT privilege produces permission denied for the configured role and relation. Check role membership and grant history; do not rotate unrelated credentials.",
+      "metadata": {
+        "pipeline_identifier": "finance_load"
+      }
+    },
+    {
+      "chunk_id": "cf-missing-variable",
+      "document_id": "cf-missing-variable",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "DAG import KeyError warehouse_schema",
+      "content": "The billing_daily DAG fails at import with KeyError warehouse_schema. Define the Airflow Variable warehouse_schema or its environment override; do not hardcode the schema.",
+      "metadata": {
+        "pipeline_identifier": "billing_daily"
+      }
+    },
+    {
+      "chunk_id": "cf-connection-id",
+      "document_id": "cf-connection-id",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Airflow connection not found",
+      "content": "Airflow raises AirflowNotFoundException for connection id warehouse_default when the connection is missing. Create or correct the connection in the target environment.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "cf-yaml-parse",
+      "document_id": "cf-yaml-parse",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "DAG YAML parse error",
+      "content": "A YAML parse error in the DAG file reports invalid indentation or mapping values. Fix the YAML syntax before the scheduler can import the DAG.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "cf-timezone",
+      "document_id": "cf-timezone",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Schedule timezone shifts partition",
+      "content": "The DAG schedule is defined in local time instead of UTC, so business_date partitions are shifted by one day. Normalize the schedule timezone to UTC.",
+      "metadata": {
+        "pipeline_identifier": "event_ingest"
+      }
+    },
+    {
+      "chunk_id": "cf-wrong-schema",
+      "document_id": "cf-wrong-schema",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Staging points to production schema",
+      "content": "Configuration error: the staging DAG points at the production warehouse schema instead of staging_schema. Compare deployment environment variables before running.",
+      "metadata": {
+        "pipeline_identifier": "staging"
+      }
+    },
+    {
+      "chunk_id": "cf-env-fallback",
+      "document_id": "cf-env-fallback",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Missing DATABASE_URL fallback",
+      "content": "When the environment override DATABASE_URL is missing, the application falls back to the local default connection and fails in the deployment. Set DATABASE_URL explicitly per environment.",
+      "metadata": {
+        "pipeline_identifier": "deployment"
+      }
+    },
+    {
+      "chunk_id": "cf-low-memory",
+      "document_id": "cf-low-memory",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Container memory request too low",
+      "content": "The task container memory request is below the transform's working set, so Kubernetes OOM-kills it. Raise the memory request and limit.",
+      "metadata": {
+        "pipeline_identifier": "kubernetes"
+      }
+    },
+    {
+      "chunk_id": "cf-hardcoded-creds",
+      "document_id": "cf-hardcoded-creds",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Hardcoded credentials in DAG",
+      "content": "Hardcoded credential values in DAG source are a security defect. Load warehouse connection settings from Airflow Connections or environment variables instead.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "pt-readtimeout",
+      "document_id": "pt-readtimeout",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Attribution export ReadTimeout",
+      "content": "The attribution_load export client uses a 30 second timeout. ReadTimeout after the request was sent means the upstream endpoint exceeded that timeout; inspect upstream latency.",
+      "metadata": {
+        "pipeline_identifier": "attribution_load"
+      }
+    },
+    {
+      "chunk_id": "pt-connecttimeout",
+      "document_id": "pt-connecttimeout",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Attribution export ConnectTimeout",
+      "content": "ConnectTimeout during DNS resolution or TCP connect means the upstream endpoint was unreachable before a request was sent. Check DNS and network reachability.",
+      "metadata": {
+        "pipeline_identifier": "attribution_load"
+      }
+    },
+    {
+      "chunk_id": "pt-missing-index",
+      "document_id": "pt-missing-index",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Missing index on orders created_at",
+      "content": "A slow query filtering orders.by created_at does a full scan because orders(created_at) has no index. Add an index or restrict the partition range.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest",
+        "schema_identifier": "orders_v2"
+      }
+    },
+    {
+      "chunk_id": "pt-warehouse-queue",
+      "document_id": "pt-warehouse-queue",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Warehouse query queued",
+      "content": "Queries wait in the warehouse queue when concurrency slots are occupied. The query is queued, not running; reduce concurrency or use a larger warehouse.",
+      "metadata": {
+        "pipeline_identifier": "warehouse"
+      }
+    },
+    {
+      "chunk_id": "pt-pool-saturated",
+      "document_id": "pt-pool-saturated",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Task concurrency pool saturated",
+      "content": "The Airflow task concurrency pool is saturated, so new tasks wait in queued state. Increase pool_slots or reduce parallel tasks.",
+      "metadata": {
+        "pipeline_identifier": "airflow"
+      }
+    },
+    {
+      "chunk_id": "pt-sort-spill",
+      "document_id": "pt-sort-spill",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Sort spilling to disk",
+      "content": "A sort operation spills to disk when work_mem is too small. The query runs slowly with temporary file I/O; increase work_mem for the session or reduce the sort volume.",
+      "metadata": {
+        "pipeline_identifier": "warehouse"
+      }
+    },
+    {
+      "chunk_id": "pt-seqscan",
+      "document_id": "pt-seqscan",
+      "tenant_key": "org-a",
+      "source_type": "troubleshooting_guide",
+      "title": "Sequential scan large events table",
+      "content": "The planner chooses a sequential scan on the large events table when statistics are stale. Run ANALYZE after bulk loads so the planner can use indexes.",
+      "metadata": {
+        "pipeline_identifier": "event_ingest"
+      }
+    },
+    {
+      "chunk_id": "amb-general-triage",
+      "document_id": "amb-general-triage",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "General pipeline triage",
+      "content": "Compare task status, execution timestamps, error code and upstream dependencies before assigning a root cause. Preserve the difference between an observed symptom and a suspected cause.",
+      "metadata": {
+        "pipeline_identifier": "triage"
+      }
+    },
+    {
+      "chunk_id": "amb-best-practices",
+      "document_id": "amb-best-practices",
+      "tenant_key": "org-a",
+      "source_type": "runbook",
+      "title": "Data pipeline incident checklist",
+      "content": "A general incident checklist covers validating ownership, recent changes and data freshness before deep debugging. It gives background only and no specific root cause.",
+      "metadata": {
+        "pipeline_identifier": "triage"
+      }
+    },
+    {
+      "chunk_id": "amb-tenant-b",
+      "document_id": "amb-tenant-b",
+      "tenant_key": "org-b",
+      "source_type": "runbook",
+      "title": "Org B private billing migration procedure",
+      "content": "Org B billing migrations retry only after the database team clears lock blockers. This tenant-specific note must not be visible to other organizations.",
+      "metadata": {
+        "pipeline_identifier": "billing_migrations"
+      }
+    },
+    {
+      "chunk_id": "org-b-private-sql",
+      "document_id": "org-b-private-sql",
+      "tenant_key": "org-b",
+      "source_type": "runbook",
+      "title": "Org B private SQLSTATE 23505 runbook",
+      "content": "Org B orders_pk duplicate handling uses a tenant-specific merge key and must never be returned to other organizations.",
+      "metadata": {
+        "pipeline_identifier": "orders_ingest"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "query_id": "v4-sql-01",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "orders load fails with SQLSTATE 23505 duplicate key value violates unique constraint orders_pk",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-unique-violation",
+          "document_id": "sql-unique-violation",
+          "relevance_grade": 3,
+          "rationale": "Directly names SQLSTATE 23505, orders_pk and the duplicate-key failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 23505",
+        "orders_pk"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-02",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "payments load failed with SQLSTATE 23514 amount_check constraint negative amount",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-check-constraint",
+          "document_id": "sql-check-constraint",
+          "relevance_grade": 3,
+          "rationale": "Identifies SQLSTATE 23514, amount_check and negative amount."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 23514",
+        "amount_check"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-03",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "insert into orders violates foreign key orders_customer_fk missing parent customer",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-fk-violation",
+          "document_id": "sql-fk-violation",
+          "relevance_grade": 3,
+          "rationale": "Explains the named foreign-key constraint and missing parent row."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "orders_customer_fk"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-sql-04",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "SQLSTATE 23502 null value in column customer_id violates not-null constraint",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-not-null",
+          "document_id": "sql-not-null",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 23502 on orders.customer_id."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 23502",
+        "customer_id"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-sql-05",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "relation analytics.customer_segments does not exist error 42P01 missing table",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-undefined-table",
+          "document_id": "sql-undefined-table",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 42P01 and the missing relation."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "analytics.customer_segments",
+        "42P01"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-06",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "column customers.customer_tier does not exist SQLSTATE 42703 after revision 4",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-undefined-column",
+          "document_id": "sql-undefined-column",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 42703 for customers.customer_tier."
+        },
+        {
+          "chunk_id": "sm-drift-removed",
+          "document_id": "sm-drift-removed",
+          "relevance_grade": 2,
+          "rationale": "Explains schema revision 4 drift that removed customer_tier."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_tier",
+        "SQLSTATE 42703"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-sql-07",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "deadlock detected SQLSTATE 40P01 concurrent updates orders order_items",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-deadlock",
+          "document_id": "sql-deadlock",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 40P01 deadlock on orders and order_items."
+        },
+        {
+          "chunk_id": "sql-serialization",
+          "document_id": "sql-serialization",
+          "relevance_grade": 1,
+          "rationale": "Related concurrency abort but distinct from deadlock."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 40P01",
+        "orders",
+        "order_items"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-08",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "could not serialize access due to concurrent update SQLSTATE 40001 retry transaction",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-serialization",
+          "document_id": "sql-serialization",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 40001 and transaction retry."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 40001"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-sql-09",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "canceling statement due to statement timeout SQLSTATE 57014 slow maintenance query",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-statement-timeout",
+          "document_id": "sql-statement-timeout",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 57014 statement timeout."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 57014",
+        "statement_timeout"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-sql-10",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "SQLSTATE 55P03 lock_not_available could not obtain lock NOWAIT",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-lock-guide-long",
+          "document_id": "sql-lock-guide-long",
+          "relevance_grade": 3,
+          "rationale": "Parent guide directly explains SQLSTATE 55P03 lock timeout and blocking sessions."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 55P03",
+        "lock_not_available"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-11",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "PgBouncer connection pool exhausted waiting for server connection then connect_timeout expired",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-pool-exhausted",
+          "document_id": "sql-pool-exhausted",
+          "relevance_grade": 3,
+          "rationale": "Directly covers PgBouncer pool exhaustion and settings."
+        },
+        {
+          "chunk_id": "sql-connect-timeout",
+          "document_id": "sql-connect-timeout",
+          "relevance_grade": 2,
+          "rationale": "Explains connect_timeout when a new connection cannot be established."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "PgBouncer",
+        "connect_timeout"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-12",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "invalid input syntax for type uuid SQLSTATE 22P02 staging order_id",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-invalid-uuid",
+          "document_id": "sql-invalid-uuid",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 22P02 for a UUID value."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 22P02",
+        "uuid"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-13",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "value too long for type character varying(32) SQLSTATE 22001 customer_email",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-value-too-long",
+          "document_id": "sql-value-too-long",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 22001 on customer_email varchar(32)."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 22001",
+        "varchar(32)",
+        "customer_email"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-14",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "SQLSTATE 22012 division by zero computing average_order_value on empty partition",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-division-zero",
+          "document_id": "sql-division-zero",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 22012 for average_order_value."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 22012",
+        "average_order_value"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-sql-15",
+      "category": "sql_database",
+      "tenant_key": "org-a",
+      "query": "syntax error at or near FROM SQLSTATE 42601 transformation SELECT statement",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-syntax-error",
+          "document_id": "sql-syntax-error",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 42601 syntax error in SQL text."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 42601",
+        "FROM"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-01",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "fact_aggregation blocked because upstream customer_dimension_refresh failed",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-task-dependency",
+          "document_id": "pe-task-dependency",
+          "relevance_grade": 3,
+          "rationale": "Directly names the dependency and blocked fact task."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "fact_aggregation",
+        "customer_dimension_refresh"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-pipe-02",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "task shows upstream_failed state what is the difference from failed in Airflow",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-upstream-failed",
+          "document_id": "pe-upstream-failed",
+          "relevance_grade": 3,
+          "rationale": "Directly explains upstream_failed semantics."
+        },
+        {
+          "chunk_id": "pe-task-dependency",
+          "document_id": "pe-task-dependency",
+          "relevance_grade": 1,
+          "rationale": "Explains dependency blocking that produces upstream_failed."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "upstream_failed"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-03",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "customer_analytics duplicated revenue totals after transformation join on wrong key",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-wrong-join",
+          "document_id": "pe-wrong-join",
+          "relevance_grade": 3,
+          "rationale": "Directly explains join on customer_id instead of order_id causing fan-out."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_analytics"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-04",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "billing_daily DAG import circular dependency cycle between tasks",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-dag-cycle",
+          "document_id": "pe-dag-cycle",
+          "relevance_grade": 3,
+          "rationale": "Directly explains circular dependency DAG import failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "billing_daily"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-pipe-05",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "Airflow task failed after max_tries 3 retries exhausted inspect try logs",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-retry-exhausted",
+          "document_id": "pe-retry-exhausted",
+          "relevance_grade": 3,
+          "rationale": "Directly explains max_tries exhaustion and retry logs."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "max_tries"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-06",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "billing_daily task terminated after execution_timeout exceeded",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-execution-timeout",
+          "document_id": "pe-execution-timeout",
+          "relevance_grade": 3,
+          "rationale": "Directly explains execution_timeout termination."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "billing_daily",
+        "execution_timeout"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-07",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "BashOperator exit code 2 command not found in DAG task",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-bash-exit",
+          "document_id": "pe-bash-exit",
+          "relevance_grade": 3,
+          "rationale": "Directly explains BashOperator exit code 2 behavior."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "BashOperator",
+        "exit code 2"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-pipe-08",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "event_ingest extract completed with zero rows for expected partition",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-empty-extract",
+          "document_id": "pe-empty-extract",
+          "relevance_grade": 3,
+          "rationale": "Directly explains zero-row extract handling for a partition."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "event_ingest"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-09",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "dataset-triggered DAG never started producer dataset event not ready",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-dataset-trigger",
+          "document_id": "pe-dataset-trigger",
+          "relevance_grade": 3,
+          "rationale": "Directly explains dataset trigger not ready."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "dataset"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-10",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "sensor failed with poke timeout waiting for upstream partition",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-sensor-timeout",
+          "document_id": "pe-sensor-timeout",
+          "relevance_grade": 3,
+          "rationale": "Directly explains sensor poke timeout."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "poke timeout"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-pipe-11",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "second run returns active_run_exists for same pipeline queued run conflict",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-active-run",
+          "document_id": "pe-active-run",
+          "relevance_grade": 3,
+          "rationale": "Directly explains active_run_exists from partial unique index."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "active_run_exists"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-pipe-12",
+      "category": "pipeline_execution",
+      "tenant_key": "org-a",
+      "query": "scheduler marked task failed zombie because heartbeat was lost",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-zombie-heartbeat",
+          "document_id": "pe-zombie-heartbeat",
+          "relevance_grade": 3,
+          "rationale": "Directly explains failed zombie state after heartbeat loss."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "failed zombie"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-01",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "orders quality check found rows with missing customer_id quarantine",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-null-key",
+          "document_id": "dq-null-key",
+          "relevance_grade": 3,
+          "rationale": "Directly covers null customer_id quality check and quarantine."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_id"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-02",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "duplicate order_id business key detected in same partition after load",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-duplicate-business",
+          "document_id": "dq-duplicate-business",
+          "relevance_grade": 3,
+          "rationale": "Directly explains business-key duplicate detection on order_id."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "order_id"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-03",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "business_date 2025-13-40 invalid date rejected by parsing contract",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-malformed-date",
+          "document_id": "dq-malformed-date",
+          "relevance_grade": 3,
+          "rationale": "Directly names business_date, 2025-13-40 and ISO 8601 validation."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "business_date",
+        "2025-13-40"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-04",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "order line quantity below zero negative quantity quarantine",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-negative-quantity",
+          "document_id": "dq-negative-quantity",
+          "relevance_grade": 3,
+          "rationale": "Directly covers negative quantity quality rule."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "quantity"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-05",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "payments rejected currency code USX not valid ISO 4217",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-currency",
+          "document_id": "dq-currency",
+          "relevance_grade": 3,
+          "rationale": "Directly names USX and ISO 4217 allowed currencies."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "USX",
+        "ISO 4217"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-06",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "event_timestamp rejected because UTC offset missing from timestamp",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-timestamp-offset",
+          "document_id": "dq-timestamp-offset",
+          "relevance_grade": 3,
+          "rationale": "Directly covers event_timestamp requiring explicit UTC offset."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "event_timestamp",
+        "UTC offset"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-07",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "conversion_rate 150 exceeds percentage range quality check",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-range-percent",
+          "document_id": "dq-range-percent",
+          "relevance_grade": 3,
+          "rationale": "Directly covers conversion_rate 150 out of range."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "conversion_rate",
+        "150"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-dq-08",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "orphan revenue fact rows customer_id absent from customer dimension",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-orphan-fact",
+          "document_id": "dq-orphan-fact",
+          "relevance_grade": 3,
+          "rationale": "Directly explains orphan fact rows after dimension load."
+        },
+        {
+          "chunk_id": "dq-null-key",
+          "document_id": "dq-null-key",
+          "relevance_grade": 1,
+          "rationale": "Related customer-key integrity issue on fact rows."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "orphan",
+        "customer_id"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-dq-09",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "customer_mart row count dropped 40 percent row count deviation check",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-row-count",
+          "document_id": "dq-row-count",
+          "relevance_grade": 3,
+          "rationale": "Directly explains 40 percent row count deviation threshold."
+        },
+        {
+          "chunk_id": "dq-contract-tier",
+          "document_id": "dq-contract-tier",
+          "relevance_grade": 1,
+          "rationale": "Related customer_mart contract context."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_mart",
+        "row count"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-dq-10",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "source freshness stale 6 hours breached SLA block publication",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-freshness",
+          "document_id": "dq-freshness",
+          "relevance_grade": 3,
+          "rationale": "Directly covers 6 hour freshness SLA."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "freshness",
+        "6 hour"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-11",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "customer_mart contract validation failed customer_tier missing",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-contract-tier",
+          "document_id": "dq-contract-tier",
+          "relevance_grade": 3,
+          "rationale": "Directly covers customer_mart requiring customer_tier."
+        },
+        {
+          "chunk_id": "sm-drift-removed",
+          "document_id": "sm-drift-removed",
+          "relevance_grade": 2,
+          "rationale": "Explains upstream revision 4 removed customer_tier."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_mart",
+        "customer_tier"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-dq-12",
+      "category": "data_quality",
+      "tenant_key": "org-a",
+      "query": "raw customer email addresses appeared in task logs redaction failure",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-log-redaction",
+          "document_id": "dq-log-redaction",
+          "relevance_grade": 3,
+          "rationale": "Directly covers masking customer emails in task logs."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "email",
+        "redaction"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-01",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "SQLSTATE 08006 connection_failure established PostgreSQL connection ended during transaction",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-08006",
+          "document_id": "in-08006",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 08006 connection failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 08006",
+        "connection_failure"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-02",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "could not connect to PostgreSQL server connection refused SQLSTATE 08001",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-08001",
+          "document_id": "in-08001",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 08001 and connection refused."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 08001",
+        "connection refused"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-infra-03",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "could not translate host name warehouse.internal DNS resolution failed",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-dns",
+          "document_id": "in-dns",
+          "relevance_grade": 3,
+          "rationale": "Directly covers DNS resolution failure for warehouse.internal."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "warehouse.internal"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-infra-04",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "TLS certificate verify failed connecting to warehouse certificate untrusted",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-tls",
+          "document_id": "in-tls",
+          "relevance_grade": 3,
+          "rationale": "Directly explains TLS certificate verification failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "certificate verify failed"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-05",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "S3 SlowDown 503 throttling during object store upload",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-s3",
+          "document_id": "in-s3",
+          "relevance_grade": 3,
+          "rationale": "Directly explains S3 SlowDown 503 throttling."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SlowDown",
+        "503"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-06",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "no space left on device local disk full during task",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-disk",
+          "document_id": "in-disk",
+          "relevance_grade": 3,
+          "rationale": "Directly explains no space left on device."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "no space left on device"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-07",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "Kubernetes pod Pending Insufficient memory no node fits request",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-node-pending",
+          "document_id": "in-node-pending",
+          "relevance_grade": 3,
+          "rationale": "Directly explains Pending pods with insufficient memory."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "Pending",
+        "Insufficient memory"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-08",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "Redis connection refused worker wake-up failed fallback polling",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-redis",
+          "document_id": "in-redis",
+          "relevance_grade": 3,
+          "rationale": "Directly explains Redis wake-up fallback to database polling."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "Redis",
+        "connection refused"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-09",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "load balancer returns HTTP 502 bad gateway upstream unhealthy",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-lb-502",
+          "document_id": "in-lb-502",
+          "relevance_grade": 3,
+          "rationale": "Directly explains 502 bad gateway from unhealthy upstream."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "502",
+        "bad gateway"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-10",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "external API connection timed out blocked by egress firewall",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-egress",
+          "document_id": "in-egress",
+          "relevance_grade": 3,
+          "rationale": "Directly explains egress firewall blocking external API traffic."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "egress firewall",
+        "connection timed out"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-11",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "warehouse rejected session max connections 200 exceeded",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-warehouse-limit",
+          "document_id": "in-warehouse-limit",
+          "relevance_grade": 3,
+          "rationale": "Directly explains warehouse max connections 200 limit."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "max connections",
+        "200"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-infra-12",
+      "category": "infrastructure_connectivity",
+      "tenant_key": "org-a",
+      "query": "intermittent packet loss proxy TCP resets partial requests",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-packet-loss",
+          "document_id": "in-packet-loss",
+          "relevance_grade": 3,
+          "rationale": "Directly explains intermittent packet loss symptoms."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "packet loss",
+        "TCP resets"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-schema-01",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "migration 0042_add_invoice_status ACCESS EXCLUSIVE lock_timeout blocking sessions",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-migration-lock",
+          "document_id": "sm-migration-lock",
+          "relevance_grade": 3,
+          "rationale": "Directly names migration 0042 and ACCESS EXCLUSIVE lock_timeout."
+        },
+        {
+          "chunk_id": "sql-lock-guide-long",
+          "document_id": "sql-lock-guide-long",
+          "relevance_grade": 2,
+          "rationale": "Parent guide explains lock_timeout and blocking-session procedure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "0042_add_invoice_status"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-schema-02",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "schema_migrations dirty revision manual editing obsolete",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-dirty-state",
+          "document_id": "sm-dirty-state",
+          "relevance_grade": 3,
+          "rationale": "Directly explains dirty revision and unsafe manual repair."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "schema_migrations",
+        "dirty"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-schema-03",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "alembic reports multiple revision heads upgrade blocked",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-duplicate-heads",
+          "document_id": "sm-duplicate-heads",
+          "relevance_grade": 3,
+          "rationale": "Directly explains multiple alembic revision heads."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "alembic",
+        "revision heads"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-schema-04",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "column renamed order_total to net_amount broke downstream query",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-column-rename",
+          "document_id": "sm-column-rename",
+          "relevance_grade": 3,
+          "rationale": "Directly covers rename order_total to net_amount breaking queries."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "order_total",
+        "net_amount"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-schema-05",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "upstream schema revision 4 removed customers.customer_tier drift",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-drift-removed",
+          "document_id": "sm-drift-removed",
+          "relevance_grade": 3,
+          "rationale": "Directly covers revision 4 removing customers.customer_tier."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customers.customer_tier",
+        "revision 4"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-schema-06",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "source added unexpected new column not in published contract",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-drift-new-column",
+          "document_id": "sm-drift-new-column",
+          "relevance_grade": 3,
+          "rationale": "Directly explains unexpected new source column drift."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "unexpected column"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-schema-07",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "adding NOT NULL column without default fails on populated table",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-not-null-no-default",
+          "document_id": "sm-not-null-no-default",
+          "relevance_grade": 3,
+          "rationale": "Directly explains NOT NULL addition without default failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "NOT NULL",
+        "default"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-schema-08",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "schema registry rejects removal of required field backward compatibility",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-registry-incompat",
+          "document_id": "sm-registry-incompat",
+          "relevance_grade": 3,
+          "rationale": "Directly explains schema registry backward-compatibility rejection."
+        },
+        {
+          "chunk_id": "sm-drift-removed",
+          "document_id": "sm-drift-removed",
+          "relevance_grade": 1,
+          "rationale": "Related removed-field drift context."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "schema registry",
+        "backward compatibility"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-schema-09",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "migration downgrade dropped column data loss restore backup",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-downgrade-data-loss",
+          "document_id": "sm-downgrade-data-loss",
+          "relevance_grade": 3,
+          "rationale": "Directly explains destructive downgrade data loss."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "downgrade"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-schema-10",
+      "category": "schema_migration",
+      "tenant_key": "org-a",
+      "query": "large table column type change long lock online migration",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-online-type-change",
+          "document_id": "sm-online-type-change",
+          "relevance_grade": 3,
+          "rationale": "Directly explains large table type change locking and online migration."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "online migration",
+        "type change"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-worker-01",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "worker CrashLoopBackOff exit code 137 restart count memory limit",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-crashloop",
+          "document_id": "wj-crashloop",
+          "relevance_grade": 3,
+          "rationale": "Directly explains CrashLoopBackOff exit code 137 and memory limit."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "CrashLoopBackOff",
+        "exit code 137"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-worker-02",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "job lease expired second worker reclaimed running job duplicated",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-lease-expired",
+          "document_id": "wj-lease-expired",
+          "relevance_grade": 3,
+          "rationale": "Directly explains expired lease reclamation and fencing."
+        },
+        {
+          "chunk_id": "wj-idempotency",
+          "document_id": "wj-idempotency",
+          "relevance_grade": 1,
+          "rationale": "Related duplicate delivery safety after lease reclaim."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "lease expired"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-worker-03",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "job marked failed after max_attempts dead letter last_error",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-retry-exhausted",
+          "document_id": "wj-retry-exhausted",
+          "relevance_grade": 3,
+          "rationale": "Directly explains max_attempts exhaustion and terminal failed state."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "max_attempts",
+        "dead letter"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-worker-04",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "worker heartbeat stopped lease stale another worker took over",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-heartbeat",
+          "document_id": "wj-heartbeat",
+          "relevance_grade": 3,
+          "rationale": "Directly explains heartbeat loss making the lease stale."
+        },
+        {
+          "chunk_id": "wj-lease-expired",
+          "document_id": "wj-lease-expired",
+          "relevance_grade": 1,
+          "rationale": "Related lease expiry after heartbeat loss."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "heartbeat"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-worker-05",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "worker received SIGTERM during active task graceful shutdown",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-sigterm",
+          "document_id": "wj-sigterm",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SIGTERM graceful shutdown behavior."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SIGTERM"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-worker-06",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "Celery prefork child process killed OOM during task",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-celery-prefork",
+          "document_id": "wj-celery-prefork",
+          "relevance_grade": 3,
+          "rationale": "Directly explains killed Celery prefork child OOM cause."
+        },
+        {
+          "chunk_id": "wj-crashloop",
+          "document_id": "wj-crashloop",
+          "relevance_grade": 1,
+          "rationale": "Related memory-limit worker termination context."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "Celery",
+        "prefork"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-worker-07",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "job permanently failed no handler registered for job type",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-no-handler",
+          "document_id": "wj-no-handler",
+          "relevance_grade": 3,
+          "rationale": "Directly explains missing job handler permanent failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "no handler"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-worker-08",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "duplicate job delivery same job runs twice idempotent handler",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-idempotency",
+          "document_id": "wj-idempotency",
+          "relevance_grade": 3,
+          "rationale": "Directly explains duplicate job delivery and idempotent handlers."
+        },
+        {
+          "chunk_id": "wj-lease-expired",
+          "document_id": "wj-lease-expired",
+          "relevance_grade": 1,
+          "rationale": "Related lease expiry that can cause reclaim duplication."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "duplicate job",
+        "idempotent"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-worker-09",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "job stuck queued because run_after backoff in future",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-backoff",
+          "document_id": "wj-backoff",
+          "relevance_grade": 3,
+          "rationale": "Directly explains run_after retry backoff wait."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "run_after",
+        "backoff"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-worker-10",
+      "category": "worker_job",
+      "tenant_key": "org-a",
+      "query": "job max_attempts 1 moves directly to failed no retry",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-max-attempts-config",
+          "document_id": "wj-max-attempts-config",
+          "relevance_grade": 3,
+          "rationale": "Directly explains max_attempts 1 no-retry behavior."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "max_attempts 1"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-auth-01",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "SQLSTATE 42501 permission denied for relation customer_mart during load",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-42501",
+          "document_id": "au-42501",
+          "relevance_grade": 3,
+          "rationale": "Directly explains SQLSTATE 42501 insufficient privilege."
+        },
+        {
+          "chunk_id": "au-revoked-grant",
+          "document_id": "au-revoked-grant",
+          "relevance_grade": 2,
+          "rationale": "Explains revoked SELECT grant producing permission denied."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 42501",
+        "customer_mart"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-auth-02",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "Snowflake permission denied for schema ANALYTICS role TRANSFORM_ROLE missing USAGE",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-snowflake-usage",
+          "document_id": "au-snowflake-usage",
+          "relevance_grade": 3,
+          "rationale": "Directly names role, schema ANALYTICS and missing USAGE grant."
+        },
+        {
+          "chunk_id": "au-42501",
+          "document_id": "au-42501",
+          "relevance_grade": 1,
+          "rationale": "Related insufficient-privilege error class."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "TRANSFORM_ROLE",
+        "ANALYTICS"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-auth-03",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "warehouse rejected request HTTP 401 expired access key authentication",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-expired-key",
+          "document_id": "au-expired-key",
+          "relevance_grade": 3,
+          "rationale": "Directly explains expired access key HTTP 401."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "401",
+        "access key"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-auth-04",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "API returns 401 invalid_session ds_session cookie missing or expired",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-session-expired",
+          "document_id": "au-session-expired",
+          "relevance_grade": 3,
+          "rationale": "Directly explains invalid_session and ds_session expiration."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "invalid_session",
+        "ds_session"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-auth-05",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "POST pipelines returns 403 insufficient_role for member user",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-403-role",
+          "document_id": "au-403-role",
+          "relevance_grade": 3,
+          "rationale": "Directly explains 403 insufficient_role on pipeline writes."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "insufficient_role",
+        "403"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-auth-06",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "lookup of pipeline from another organization returns 404 resource_not_found",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-tenant-404",
+          "document_id": "au-tenant-404",
+          "relevance_grade": 3,
+          "rationale": "Directly explains cross-tenant 404 isolation behavior."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "404",
+        "resource_not_found"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-auth-07",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "API key value shown in stored task log needs masking",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-redaction",
+          "document_id": "au-redaction",
+          "relevance_grade": 3,
+          "rationale": "Directly explains masking key values in logs."
+        },
+        {
+          "chunk_id": "dq-log-redaction",
+          "document_id": "dq-log-redaction",
+          "relevance_grade": 1,
+          "rationale": "Related log masking for sensitive values."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "API key",
+        "task log"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-auth-08",
+      "category": "auth_permissions",
+      "tenant_key": "org-a",
+      "query": "revoked SELECT grant history permission denied role membership",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-revoked-grant",
+          "document_id": "au-revoked-grant",
+          "relevance_grade": 3,
+          "rationale": "Directly explains revoked SELECT grant and grant history."
+        },
+        {
+          "chunk_id": "au-42501",
+          "document_id": "au-42501",
+          "relevance_grade": 2,
+          "rationale": "Explains SQLSTATE 42501 insufficient privilege."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "revoked SELECT",
+        "grant history"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-config-01",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "billing_daily DAG import KeyError warehouse_schema Airflow Variable missing",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-missing-variable",
+          "document_id": "cf-missing-variable",
+          "relevance_grade": 3,
+          "rationale": "Directly names billing_daily, KeyError and warehouse_schema variable."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "billing_daily",
+        "warehouse_schema"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-config-02",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "AirflowNotFoundException connection id warehouse_default not found",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-connection-id",
+          "document_id": "cf-connection-id",
+          "relevance_grade": 3,
+          "rationale": "Directly explains missing Airflow connection warehouse_default."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "warehouse_default",
+        "AirflowNotFoundException"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-config-03",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "DAG YAML parse error invalid indentation mapping values",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-yaml-parse",
+          "document_id": "cf-yaml-parse",
+          "relevance_grade": 3,
+          "rationale": "Directly explains YAML parse indentation errors."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "YAML",
+        "indentation"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-config-04",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "schedule timezone local time shifted business_date partition one day",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-timezone",
+          "document_id": "cf-timezone",
+          "relevance_grade": 3,
+          "rationale": "Directly explains local timezone shifting business_date partitions."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "timezone",
+        "business_date"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-config-05",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "staging DAG points to production schema instead of staging_schema",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-wrong-schema",
+          "document_id": "cf-wrong-schema",
+          "relevance_grade": 3,
+          "rationale": "Directly explains staging DAG pointing at production schema."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "staging_schema",
+        "production"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-config-06",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "missing DATABASE_URL environment override falls back local connection",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-env-fallback",
+          "document_id": "cf-env-fallback",
+          "relevance_grade": 3,
+          "rationale": "Directly explains missing DATABASE_URL falling back to local default."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "DATABASE_URL"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-config-07",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "container memory request too low Kubernetes OOM kills transform",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-low-memory",
+          "document_id": "cf-low-memory",
+          "relevance_grade": 3,
+          "rationale": "Directly explains low memory request causing OOM kill."
+        },
+        {
+          "chunk_id": "wj-crashloop",
+          "document_id": "wj-crashloop",
+          "relevance_grade": 1,
+          "rationale": "Related worker OOM termination symptom."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "memory request"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-config-08",
+      "category": "configuration_environment",
+      "tenant_key": "org-a",
+      "query": "hardcoded credential values inside DAG source security issue",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-hardcoded-creds",
+          "document_id": "cf-hardcoded-creds",
+          "relevance_grade": 3,
+          "rationale": "Directly explains hardcoded credential values in DAG source."
+        },
+        {
+          "chunk_id": "au-redaction",
+          "document_id": "au-redaction",
+          "relevance_grade": 1,
+          "rationale": "Related credential redaction guidance."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "hardcoded"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-perf-01",
+      "category": "performance_timeout",
+      "tenant_key": "org-a",
+      "query": "attribution_load export ReadTimeout after 30 second client timeout upstream slow",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-readtimeout",
+          "document_id": "pt-readtimeout",
+          "relevance_grade": 3,
+          "rationale": "Directly explains attribution_load ReadTimeout after request was sent."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "attribution_load",
+        "ReadTimeout"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-perf-02",
+      "category": "performance_timeout",
+      "tenant_key": "org-a",
+      "query": "attribution_load ConnectTimeout during DNS resolution endpoint unreachable",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-connecttimeout",
+          "document_id": "pt-connecttimeout",
+          "relevance_grade": 3,
+          "rationale": "Directly explains ConnectTimeout during DNS or TCP connect."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "ConnectTimeout",
+        "DNS"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-perf-03",
+      "category": "performance_timeout",
+      "tenant_key": "org-a",
+      "query": "slow orders query filtering created_at missing index full scan",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-missing-index",
+          "document_id": "pt-missing-index",
+          "relevance_grade": 3,
+          "rationale": "Directly explains missing index on orders(created_at)."
+        },
+        {
+          "chunk_id": "pt-seqscan",
+          "document_id": "pt-seqscan",
+          "relevance_grade": 1,
+          "rationale": "Related sequential-scan explanation."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "created_at",
+        "missing index"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-perf-04",
+      "category": "performance_timeout",
+      "tenant_key": "org-a",
+      "query": "warehouse query queued waiting for concurrency slots not running",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-warehouse-queue",
+          "document_id": "pt-warehouse-queue",
+          "relevance_grade": 3,
+          "rationale": "Directly explains warehouse queue waiting on concurrency slots."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "queued",
+        "concurrency slots"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-perf-05",
+      "category": "performance_timeout",
+      "tenant_key": "org-a",
+      "query": "Airflow pool saturated tasks waiting queued pool_slots",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-pool-saturated",
+          "document_id": "pt-pool-saturated",
+          "relevance_grade": 3,
+          "rationale": "Directly explains saturated task concurrency pool."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "pool_slots",
+        "saturated"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-perf-06",
+      "category": "performance_timeout",
+      "tenant_key": "org-a",
+      "query": "sort operation spills to disk work_mem temporary files",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-sort-spill",
+          "document_id": "pt-sort-spill",
+          "relevance_grade": 3,
+          "rationale": "Directly explains work_mem sort spill to disk."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "work_mem",
+        "spills to disk"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-perf-07",
+      "category": "performance_timeout",
+      "tenant_key": "org-a",
+      "query": "large events table sequential scan after bulk load stale statistics analyze",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-seqscan",
+          "document_id": "pt-seqscan",
+          "relevance_grade": 3,
+          "rationale": "Directly explains stale statistics and ANALYZE after bulk load."
+        },
+        {
+          "chunk_id": "pt-missing-index",
+          "document_id": "pt-missing-index",
+          "relevance_grade": 1,
+          "rationale": "Related index and scan-performance guidance."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "ANALYZE",
+        "sequential scan"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-amb-01",
+      "category": "ambiguous_insufficient",
+      "tenant_key": "org-a",
+      "query": "my pipeline failed and tasks did not succeed what should I check first",
+      "relevant_chunks": [
+        {
+          "chunk_id": "amb-general-triage",
+          "document_id": "amb-general-triage",
+          "relevance_grade": 2,
+          "rationale": "General triage order only; no specific root cause."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-amb-02",
+      "category": "ambiguous_insufficient",
+      "tenant_key": "org-a",
+      "query": "data pipeline incident troubleshooting overview best practices",
+      "relevant_chunks": [
+        {
+          "chunk_id": "amb-general-triage",
+          "document_id": "amb-general-triage",
+          "relevance_grade": 2,
+          "rationale": "General triage guidance."
+        },
+        {
+          "chunk_id": "amb-best-practices",
+          "document_id": "amb-best-practices",
+          "relevance_grade": 1,
+          "rationale": "Background checklist only."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-amb-03",
+      "category": "ambiguous_insufficient",
+      "tenant_key": "org-a",
+      "query": "intermittent job failure with no logs or error messages unknown cause",
+      "relevant_chunks": [
+        {
+          "chunk_id": "amb-general-triage",
+          "document_id": "amb-general-triage",
+          "relevance_grade": 1,
+          "rationale": "Only general triage background; corpus has no specific cause for this scenario."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-amb-04",
+      "category": "ambiguous_insufficient",
+      "tenant_key": "org-a",
+      "query": "novel source gateway error code 7781 quantum checksum drift",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "7781"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v4-amb-05",
+      "category": "ambiguous_insufficient",
+      "tenant_key": "org-b",
+      "query": "billing migration lock blocker tenant procedure",
+      "relevant_chunks": [
+        {
+          "chunk_id": "amb-tenant-b",
+          "document_id": "amb-tenant-b",
+          "relevance_grade": 3,
+          "rationale": "Tenant B private procedure directly describes billing migration lock blockers."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v4-amb-06",
+      "category": "ambiguous_insufficient",
+      "tenant_key": "org-a",
+      "query": "aurora connector 5192 checksum drift unknown failure signature",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "5192",
+        "aurora"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-long-01",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Incident INC-2026-0912 opened at 02:14 UTC for pipeline orders_ingest run_id 7f3a9c2e1b4d status failed priority high. Operator notes are noisy and include unrelated dashboard latency chatter, three slack mentions and a false alarm about credentials. The actual failing task task_7f3a status failed after the nightly load rejected repeated rows because unique key value violates unique constraint orders_pk on order_id. Error class is duplicate key violation. Please find the runbook for this duplicate order_id load failure.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-unique-violation",
+          "document_id": "sql-unique-violation",
+          "relevance_grade": 3,
+          "rationale": "Explains SQLSTATE 23505 duplicate rows and orders_pk conflict during the nightly orders load."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "orders_pk",
+        "orders_ingest"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-long-02",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Severe incident: billing_migrations deployment stuck for 40 minutes. Pipeline billing_daily is healthy, unrelated api and redis alerts are only noise. Migration 0042_add_invoice_status failed when ALTER TABLE timed out waiting for an ACCESS EXCLUSIVE lock on invoices while a long running report query held a read transaction. Task task_0042 status failed, retries exhausted 3 times, operator tried changing lock_timeout without success. We need to rerun the migration without editing schema_migrations manually.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-migration-lock",
+          "document_id": "sm-migration-lock",
+          "relevance_grade": 3,
+          "rationale": "Directly covers migration 0042 ACCESS EXCLUSIVE lock timeout and safe rerun guidance."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "0042_add_invoice_status",
+        "invoices",
+        "ACCESS EXCLUSIVE"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-long-03",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Customer impacted: attribution_load export job failed late in the window. Lots of contextual metadata follows: owner team growth, dashboard link, deployment identifier 9a7c, unrelated cpu graph and three noisy retry notes. The export client uses a 30 second timeout and logs ReadTimeout after the request was sent because the upstream endpoint exceeded that timeout. Task attribution_export status failed; job_id 4432. Need guidance on upstream latency for this read timeout.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-readtimeout",
+          "document_id": "pt-readtimeout",
+          "relevance_grade": 3,
+          "rationale": "Explains 30 second ReadTimeout after the request was sent for attribution_load."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "attribution_load",
+        "ReadTimeout"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-long-04",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Alert: worker deployment unstable. Namespace prod, cluster eu-west-1, pod worker-7c9, restart count 14, container exit code 137. Many unrelated scheduler messages and status labels are included in the incident description. The crash loop shows CrashLoopBackOff and the worker process was killed after startup likely by a memory limit; previous container logs should be inspected for termination reason. No database or API errors appear in this incident.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-crashloop",
+          "document_id": "wj-crashloop",
+          "relevance_grade": 3,
+          "rationale": "Describes CrashLoopBackOff with exit code 137 and restart count above zero."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "CrashLoopBackOff",
+        "exit 137"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-long-05",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Payments reporting incident, long description follows. Pipeline payments_load failed during validation; there are many task ids task_a1 task_a2 task_a3 and all are marked success except the constraint step. Repeated noisy metadata includes environment staging, region us-east, and generic warnings about dashboard refresh. The database rejected a row because SQLSTATE 23514 check_violation on amount_check tells us the amount column was negative. We need the fix for a negative amount failing the check constraint.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-check-constraint",
+          "document_id": "sql-check-constraint",
+          "relevance_grade": 3,
+          "rationale": "Identifies SQLSTATE 23514 amount_check negative amount failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "amount_check",
+        "SQLSTATE 23514"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-long-06",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Infra incident with long narrative: warehouse job cannot resolve its database host. There are 12 lines of unrelated ticket metadata, severity p2, on-call rotation and deployment status noise. Actual log line says could not translate host name warehouse.internal to address, which indicates DNS resolution failure. Task warehouse_extract status failed. Verify service name, search domain and DNS resolver before retrying.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-dns",
+          "document_id": "in-dns",
+          "relevance_grade": 3,
+          "rationale": "Matches warehouse.internal hostname resolution failure and DNS checks."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "warehouse.internal"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-long-07",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Data quality alert for orders_ingest: long incident text with multiple noisy fields including batch id, operator notes, pipeline status labels and three unrelated success tasks. The real finding is that the orders quality check flags rows with missing customer_id, violating the non-null customer key contract, and those rows must be quarantined before reload. Find the quality check guidance for null customer_id rows.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-null-key",
+          "document_id": "dq-null-key",
+          "relevance_grade": 3,
+          "rationale": "Explains missing customer_id rows violating the non-null contract and quarantine."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "orders_ingest",
+        "customer_id"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-long-08",
+      "category": "long_incident_style",
+      "tenant_key": "org-a",
+      "query": "Worker job incident narrative with many identifiers and noisy status messages. Job 88231 was running on worker-a then stopped making progress. Another worker reclaimed the running job after the worker lease expired using locked_at and lease seconds, fencing out the original worker. Retry metadata shows attempts 2 and backoff history. We need to understand why the original worker cannot complete the job after lease expiry.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-lease-expired",
+          "document_id": "wj-lease-expired",
+          "relevance_grade": 3,
+          "rationale": "Covers expired worker lease reclaim and fencing of original worker."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "locked_at",
+        "lease"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-noise-01",
+      "category": "noisy_context",
+      "tenant_key": "org-a",
+      "query": "Team meeting notes mention lunch menu, office wifi password rotation policy and quarterly planning, followed by the real issue: transactions updating the same rows in conflicting order hit SQLSTATE 40P01 deadlock_detected. Ignore the unrelated chatter and explain the retry and lock ordering fix.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-deadlock",
+          "document_id": "sql-deadlock",
+          "relevance_grade": 3,
+          "rationale": "Explains SQLSTATE 40P01 deadlock and consistent lock ordering."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 40P01"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-noise-02",
+      "category": "noisy_context",
+      "tenant_key": "org-a",
+      "query": "Weekly newsletter text about product launches, travel expenses, and three unrelated monitoring links. The only technical fact is TLS certificate verify failed when connecting to the warehouse API server; the client does not trust the server certificate. Is this a network refusal or a certificate trust problem?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-tls",
+          "document_id": "in-tls",
+          "relevance_grade": 3,
+          "rationale": "Distinguishes TLS certificate verification failure from network refusal."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-noise-03",
+      "category": "noisy_context",
+      "tenant_key": "org-a",
+      "query": "Payments contract review includes unrelated discussion of spreadsheet formatting and holiday schedule. The failure is a source row with currency code USX, which is not a valid ISO 4217 code and must be quarantined before contract validation. The payments contract accepts USD, EUR, GBP and CAD only.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-currency",
+          "document_id": "dq-currency",
+          "relevance_grade": 3,
+          "rationale": "Covers invalid ISO 4217 code USX for the payments contract."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "USX"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-noise-04",
+      "category": "noisy_context",
+      "tenant_key": "org-a",
+      "query": "Random chat context about sprint retro, code review etiquette and office plants, then an API symptom: a member tries to create a pipeline and gets HTTP 403 insufficient_role. Owners and admins can write pipeline resources while members can read. What does this role error mean?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-403-role",
+          "document_id": "au-403-role",
+          "relevance_grade": 3,
+          "rationale": "Explains 403 insufficient_role for members creating pipelines."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "insufficient_role"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-noise-05",
+      "category": "noisy_context",
+      "tenant_key": "org-a",
+      "query": "Long email thread includes calendar invites, travel booking codes and unrelated customer calls. The failing billing_daily DAG import raises KeyError warehouse_schema. The Airflow Variable warehouse_schema or its environment override is not defined. Tell us how to fix the missing variable without hardcoding the schema.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-missing-variable",
+          "document_id": "cf-missing-variable",
+          "relevance_grade": 3,
+          "rationale": "Covers billing_daily DAG KeyError warehouse_schema and Airflow Variable override."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "billing_daily",
+        "warehouse_schema"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-noise-06",
+      "category": "noisy_context",
+      "tenant_key": "org-a",
+      "query": "Status report with many irrelevant metrics about website traffic, campaign clicks and support tickets. One warehouse query runs slowly with temporary file I/O because a sort operation spills to disk when work_mem is too small. Should we increase work_mem for the session?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-sort-spill",
+          "document_id": "pt-sort-spill",
+          "relevance_grade": 3,
+          "rationale": "Explains sort spill to disk when work_mem is too small."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "work_mem"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-noise-07",
+      "category": "noisy_context",
+      "tenant_key": "org-a",
+      "query": "Release notes slot includes unrelated features and browser compatibility notes. Real deployment problem: alembic upgrade reports multiple revision heads because two migrations share the same down_revision. We need a merge revision or dependency chain fix before upgrading.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-duplicate-heads",
+          "document_id": "sm-duplicate-heads",
+          "relevance_grade": 3,
+          "rationale": "Covers Alembic multiple revision heads and merge revision fix."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "down_revision"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-nocode-01",
+      "category": "no_exact_error_code",
+      "tenant_key": "org-a",
+      "query": "The customer mart query cannot find column customer_tier after the customer export schema revision changed, so the transformation fails while selecting that attribute. Which documentation explains a missing column after a schema revision?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-undefined-column",
+          "document_id": "sql-undefined-column",
+          "relevance_grade": 3,
+          "rationale": "Covers undefined column customers.customer_tier after schema revision 4."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_tier"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-nocode-02",
+      "category": "no_exact_error_code",
+      "tenant_key": "org-a",
+      "query": "A task did not run at all because the task it depends on did not complete successfully; the scheduler marks the dependent task with a skipped state. How should we interpret this state before investigating the dependent task itself?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-upstream-failed",
+          "document_id": "pe-upstream-failed",
+          "relevance_grade": 3,
+          "rationale": "Explains Airflow upstream_failed means skipped because upstream failed."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-nocode-03",
+      "category": "no_exact_error_code",
+      "tenant_key": "org-a",
+      "query": "An established PostgreSQL connection ended unexpectedly in the middle of a transaction during a database failover event. Is this the same as an initial connection refusal, and what should be checked?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-08006",
+          "document_id": "in-08006",
+          "relevance_grade": 3,
+          "rationale": "Explains connection_failure on established connection during transaction and failover."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-nocode-04",
+      "category": "no_exact_error_code",
+      "tenant_key": "org-a",
+      "query": "The client could not reach the PostgreSQL listener at all when opening a new session, and the error indicates connection refused. Which host, port, listener and firewall checks apply?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-08001",
+          "document_id": "in-08001",
+          "relevance_grade": 3,
+          "rationale": "Covers SQLSTATE 08001 connection refused listener checks."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-nocode-05",
+      "category": "no_exact_error_code",
+      "tenant_key": "org-a",
+      "query": "Kubernetes leaves a pod pending because no node can satisfy its memory request; the scheduler event says insufficient memory. Is this an application crash or a resource scheduling problem?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-node-pending",
+          "document_id": "in-node-pending",
+          "relevance_grade": 3,
+          "rationale": "Explains pod Pending insufficient memory is a scheduling failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-nocode-06",
+      "category": "no_exact_error_code",
+      "tenant_key": "org-a",
+      "query": "A migration tries to add a required column to a table that already has rows, and the column has no default value, so the migration fails. What is the safe way to roll this out?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-not-null-no-default",
+          "document_id": "sm-not-null-no-default",
+          "relevance_grade": 3,
+          "rationale": "Covers adding NOT NULL column without default to populated table."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-nocode-07",
+      "category": "no_exact_error_code",
+      "tenant_key": "org-a",
+      "query": "A job fails permanently because the worker has no handler registered for that job type. How should we deploy or correct the job type?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-no-handler",
+          "document_id": "wj-no-handler",
+          "relevance_grade": 3,
+          "rationale": "Covers missing job handler permanent failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-para-01",
+      "category": "paraphrased_failure",
+      "tenant_key": "org-a",
+      "query": "Revenue totals doubled after the transformation joined orders to order items using the wrong key, causing fan-out of rows. Which documentation explains the join key bug?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-wrong-join",
+          "document_id": "pe-wrong-join",
+          "relevance_grade": 3,
+          "rationale": "Explains joining on customer_id instead of order_id duplicates revenue rows."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-para-02",
+      "category": "paraphrased_failure",
+      "tenant_key": "org-a",
+      "query": "A percentage measurement received a value higher than the allowed maximum of one hundred and failed the quality check. What range is required and what should happen to the value?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-range-percent",
+          "document_id": "dq-range-percent",
+          "relevance_grade": 3,
+          "rationale": "Covers conversion_rate must be between 0 and 100."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "conversion_rate"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-para-03",
+      "category": "paraphrased_failure",
+      "tenant_key": "org-a",
+      "query": "A customer email address was longer than the target column width and the insert was rejected due to right truncation. Which column limit is involved and what are the options?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-value-too-long",
+          "document_id": "sql-value-too-long",
+          "relevance_grade": 3,
+          "rationale": "Covers SQLSTATE 22001 varchar(32) truncation for customer_email."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_email"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-para-04",
+      "category": "paraphrased_failure",
+      "tenant_key": "org-a",
+      "query": "A Celery prefork worker child was killed by the kernel after consuming too much memory. How should worker concurrency or memory per child be adjusted?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-celery-prefork",
+          "document_id": "wj-celery-prefork",
+          "relevance_grade": 3,
+          "rationale": "Covers Celery prefork child killed by kernel from memory exhaustion."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "Celery"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-para-05",
+      "category": "paraphrased_failure",
+      "tenant_key": "org-a",
+      "query": "The fact_aggregation task is blocked because its upstream customer_dimension_refresh task failed first. Which dependency relationship explains the blocked dependent task?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-task-dependency",
+          "document_id": "pe-task-dependency",
+          "relevance_grade": 3,
+          "rationale": "Explains fact_aggregation depends on customer_dimension_refresh."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "fact_aggregation",
+        "customer_dimension_refresh"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-para-06",
+      "category": "paraphrased_failure",
+      "tenant_key": "org-a",
+      "query": "After a warehouse privilege was revoked, the configured role receives permission denied for its relation during SELECT. What should be checked instead of rotating unrelated credentials?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-revoked-grant",
+          "document_id": "au-revoked-grant",
+          "relevance_grade": 3,
+          "rationale": "Covers revoked SELECT grant and role membership/grant history checks."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-para-07",
+      "category": "paraphrased_failure",
+      "tenant_key": "org-a",
+      "query": "The DAG schedule uses the server local timezone, so daily business_date partitions are shifted by one day. How should the schedule timezone be normalized?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "cf-timezone",
+          "document_id": "cf-timezone",
+          "relevance_grade": 3,
+          "rationale": "Covers local-time DAG schedule shifting business_date partitions and UTC normalization."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "business_date"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-sim-01",
+      "category": "similar_but_incorrect",
+      "tenant_key": "org-a",
+      "query": "The schema registry rejects a change that removes a required field while backward compatibility is enabled. Use a new schema version or keep the field. Which registry compatibility rule applies?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-registry-incompat",
+          "document_id": "sm-registry-incompat",
+          "relevance_grade": 3,
+          "rationale": "Directly covers schema registry backward compatibility rejection."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "schema registry"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-sim-02",
+      "category": "similar_but_incorrect",
+      "tenant_key": "org-a",
+      "query": "Opening a new database connection fails because connect_timeout expires before the connection is established, not because a running query is slow. Which timeout is this?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-connect-timeout",
+          "document_id": "sql-connect-timeout",
+          "relevance_grade": 3,
+          "rationale": "Covers connect_timeout expiring before a new connection is established."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "connect_timeout"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-sim-03",
+      "category": "similar_but_incorrect",
+      "tenant_key": "org-a",
+      "query": "A running query was canceled by statement_timeout while scanning too much data, whereas the connection itself was already open. Which timeout applies and how can scanned data be reduced?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-statement-timeout",
+          "document_id": "sql-statement-timeout",
+          "relevance_grade": 3,
+          "rationale": "Covers SQLSTATE 57014 statement timeout on an open connection."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "statement_timeout"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-sim-04",
+      "category": "similar_but_incorrect",
+      "tenant_key": "org-a",
+      "query": "A serializable transaction was rolled back because a concurrent transaction changed a row, and retrying from the start is recommended. How does this differ from a deadlock?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-serialization",
+          "document_id": "sql-serialization",
+          "relevance_grade": 3,
+          "rationale": "Covers SQLSTATE 40001 serialization failure and retry from start."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "serializable"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-sim-05",
+      "category": "similar_but_incorrect",
+      "tenant_key": "org-a",
+      "query": "PgBouncer has all pool slots busy, wait_event is client waits for a server connection, and errors mention remaining connection slots reserved. Which parameter should be checked?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-pool-exhausted",
+          "document_id": "sql-pool-exhausted",
+          "relevance_grade": 3,
+          "rationale": "Covers PgBouncer connection pool exhaustion and pool_size/max_client_conn."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "PgBouncer",
+        "pool_size"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-sim-06",
+      "category": "similar_but_incorrect",
+      "tenant_key": "org-a",
+      "query": "An Airflow task reached max_tries 3 and is marked failed after the last retry attempt. Should the last try log be inspected instead of retrying manually?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-retry-exhausted",
+          "document_id": "pe-retry-exhausted",
+          "relevance_grade": 3,
+          "rationale": "Covers Airflow task retries exhausted at max_tries 3."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "Airflow",
+        "max_tries"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-sim-07",
+      "category": "similar_but_incorrect",
+      "tenant_key": "org-a",
+      "query": "A job with max_attempts configured to 1 goes directly to terminal failed after its first error with no retry scheduled. Is this expected for that configuration?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-max-attempts-config",
+          "document_id": "wj-max-attempts-config",
+          "relevance_grade": 3,
+          "rationale": "Covers job max_attempts 1 terminal failed without retry."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "max_attempts"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-unans-01",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "Cassandra gossip handshake timeout with custom error code GOSSIP-77 during cluster nodetool repair. No runbook in the corpus mentions this system.",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "GOSSIP-77"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-unans-02",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "Kafka consumer group enters a rebalance storm and offset commits fail repeatedly. Which internal consumer setting controls this?",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "Kafka"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-unans-03",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "Terraform apply refuses to start because the S3 backend state lock is held by another workspace run. How should the state lock be released?",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "Terraform"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-unans-04",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "Snowflake account credit quota is exhausted and a billing alert blocks new warehouse queries. Which quota increase process applies?",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "Snowflake"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-unans-05",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "BigQuery partition expiration policy deleted a historical events table partition. How should retention be changed in BigQuery?",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "BigQuery"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-unans-06",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "A dbt macro calls itself recursively and compilation fails with circular macro reference. How should the dbt project be refactored?",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "dbt"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-unans-07",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "A service mesh sidecar injection webhook denies pod creation because the admission webhook certificate expired. Which Kubernetes webhook should be fixed?",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "webhook"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-unans-08",
+      "category": "unanswerable",
+      "tenant_key": "org-a",
+      "query": "A Jira ticket webhook delivery retry storm overwhelms the integration listener. How should Jira webhook retries be disabled?",
+      "relevant_chunks": [],
+      "insufficient_knowledge": true,
+      "technical_identifiers": [
+        "Jira"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-amb-01",
+      "category": "ambiguous",
+      "tenant_key": "org-a",
+      "query": "The pipeline failed somewhere between extraction and loading, several tasks show failed status, and there is no stack trace or clear error message. What should be checked first to orient the investigation?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "amb-general-triage",
+          "document_id": "amb-general-triage",
+          "relevance_grade": 2,
+          "rationale": "General triage guidance for comparing task status, timestamps and upstream dependencies."
+        },
+        {
+          "chunk_id": "amb-best-practices",
+          "document_id": "amb-best-practices",
+          "relevance_grade": 1,
+          "rationale": "Background incident checklist for ownership and recent changes."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-amb-02",
+      "category": "ambiguous",
+      "tenant_key": "org-a",
+      "query": "Before deep debugging we need to confirm ownership, recent changes and data freshness for an incident with incomplete context. Which general incident checklist applies?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "amb-best-practices",
+          "document_id": "amb-best-practices",
+          "relevance_grade": 3,
+          "rationale": "Covers background incident checklist for ownership, recent changes and freshness."
+        },
+        {
+          "chunk_id": "amb-general-triage",
+          "document_id": "amb-general-triage",
+          "relevance_grade": 2,
+          "rationale": "General triage guidance for observed symptoms."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-amb-03",
+      "category": "ambiguous",
+      "tenant_key": "org-a",
+      "query": "The orders pipeline reports both repeated order_id values in one partition and order lines with quantity below zero. Which two quality checks are firing and what should be quarantined?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-duplicate-business",
+          "document_id": "dq-duplicate-business",
+          "relevance_grade": 2,
+          "rationale": "Covers duplicate business key order_id deduplication."
+        },
+        {
+          "chunk_id": "dq-negative-quantity",
+          "document_id": "dq-negative-quantity",
+          "relevance_grade": 2,
+          "rationale": "Covers negative quantity lines quarantined from sales load."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "order_id",
+        "quantity"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-amb-04",
+      "category": "ambiguous",
+      "tenant_key": "org-a",
+      "query": "Worker jobs are not progressing: some are waiting in retry backoff with a future run_after and some fail after max attempts. Which two job behaviors explain the delay?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-backoff",
+          "document_id": "wj-backoff",
+          "relevance_grade": 2,
+          "rationale": "Explains queued job waiting for future run_after is not stuck."
+        },
+        {
+          "chunk_id": "wj-retry-exhausted",
+          "document_id": "wj-retry-exhausted",
+          "relevance_grade": 2,
+          "rationale": "Explains terminal failed job after max_attempts."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "run_after",
+        "max_attempts"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-amb-05",
+      "category": "ambiguous",
+      "tenant_key": "org-a",
+      "query": "Multiple symptoms mention connection timed out across different systems but the incident does not identify the failing component. Which general guidance helps separate observed symptoms from suspected causes?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "amb-general-triage",
+          "document_id": "amb-general-triage",
+          "relevance_grade": 2,
+          "rationale": "General triage guidance to preserve symptom versus cause distinction."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-ident-01",
+      "category": "identifier_heavy",
+      "tenant_key": "org-a",
+      "query": "pipeline_id=pipe_9f8c task_id=task_44aa run_id=0a1b2c3d4e5f job_id=77aa status=failed retry=3 SQLSTATE 42501 permission denied for relation finance_daily_select; check role membership and grant history.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-42501",
+          "document_id": "au-42501",
+          "relevance_grade": 3,
+          "rationale": "Covers SQLSTATE 42501 insufficient privilege and grant history checks."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "SQLSTATE 42501"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-ident-02",
+      "category": "identifier_heavy",
+      "tenant_key": "org-a",
+      "query": "task_uuid=9901ab run_ref=run_7781 pipeline_ref=orders_ingest constraint=orders_customer_fk customer_id=55771 missing parent row in customers table during insert into orders.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-fk-violation",
+          "document_id": "sql-fk-violation",
+          "relevance_grade": 3,
+          "rationale": "Covers SQLSTATE 23503 orders_customer_fk missing parent customer_id."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "orders_customer_fk"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-ident-03",
+      "category": "identifier_heavy",
+      "tenant_key": "org-a",
+      "query": "host=warehouse.internal retry_count=12 task_uuid=99ab trace=aabbcc112233 error_text could not translate host name warehouse.internal to address during DNS resolution. resolver_timeout=2s search_domain=warehouse.internal",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-dns",
+          "document_id": "in-dns",
+          "relevance_grade": 3,
+          "rationale": "Covers warehouse.internal hostname resolution failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "warehouse.internal"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-ident-04",
+      "category": "identifier_heavy",
+      "tenant_key": "org-a",
+      "query": "migration_version=0042 table=invoices lock_timeout=3000ms access_mode=ACCESS EXCLUSIVE pipeline=billing_migrations revision=0042_add_invoice_status timed out waiting for lock.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-migration-lock",
+          "document_id": "sm-migration-lock",
+          "relevance_grade": 3,
+          "rationale": "Covers migration 0042 ACCESS EXCLUSIVE lock timeout on invoices."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "0042_add_invoice_status",
+        "ACCESS EXCLUSIVE"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-ident-05",
+      "category": "identifier_heavy",
+      "tenant_key": "org-a",
+      "query": "schema_identifier=event_v3 partition_id=2025-13-40 row_id=88func business_date value=2025-13-40 failed date parsing because it is not an ISO 8601 calendar date.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "dq-malformed-date",
+          "document_id": "dq-malformed-date",
+          "relevance_grade": 3,
+          "rationale": "Covers malformed business_date 2025-13-40 failing date parsing."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "business_date"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-ident-06",
+      "category": "identifier_heavy",
+      "tenant_key": "org-a",
+      "query": "batch=20260101 order_id=88213 table=orders constraint=orders_pk sqlstate=23505 duplicate key value violates unique constraint during nightly load.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sql-unique-violation",
+          "document_id": "sql-unique-violation",
+          "relevance_grade": 3,
+          "rationale": "Covers SQLSTATE 23505 unique_violation orders_pk duplicate order_id."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "orders_pk",
+        "23505"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-ident-07",
+      "category": "identifier_heavy",
+      "tenant_key": "org-a",
+      "query": "redis_host=cache-1 worker_ref=worker_22 queue_ref=jobs jobs_table=jobs wake_up_failed connection refused to redis; worker falls back to PostgreSQL polling.",
+      "relevant_chunks": [
+        {
+          "chunk_id": "in-redis",
+          "document_id": "in-redis",
+          "relevance_grade": 3,
+          "rationale": "Covers Redis wake-up failure fallback to PostgreSQL polling."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "redis"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-multi-01",
+      "category": "multi_document",
+      "tenant_key": "org-a",
+      "query": "Schema drift detected because upstream schema revision 4 removed customers.customer_tier, and the customer_mart transformation also fails with an undefined column error plus contract validation failure. Which documents explain the drift, the missing column and the contract requirement?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-drift-removed",
+          "document_id": "sm-drift-removed",
+          "relevance_grade": 3,
+          "rationale": "Explains schema revision 4 removing customers.customer_tier."
+        },
+        {
+          "chunk_id": "sql-undefined-column",
+          "document_id": "sql-undefined-column",
+          "relevance_grade": 2,
+          "rationale": "Documents missing customers.customer_tier column failure."
+        },
+        {
+          "chunk_id": "dq-contract-tier",
+          "document_id": "dq-contract-tier",
+          "relevance_grade": 2,
+          "rationale": "Covers customer_mart contract requiring customers.customer_tier."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "customer_tier",
+        "customer_mart"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-multi-02",
+      "category": "multi_document",
+      "tenant_key": "org-a",
+      "query": "Migration 0042_add_invoice_status failed waiting on an ACCESS EXCLUSIVE lock on invoices because a long-running query blocked it. Which migration runbook and lock troubleshooting guide together explain the safe procedure?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "sm-migration-lock",
+          "document_id": "sm-migration-lock",
+          "relevance_grade": 3,
+          "rationale": "Covers migration 0042 lock timeout on invoices."
+        },
+        {
+          "chunk_id": "sql-lock-guide-long",
+          "document_id": "sql-lock-guide-long",
+          "relevance_grade": 2,
+          "rationale": "Explains ACCESS EXCLUSIVE migration locks and blocking sessions on invoices."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "0042_add_invoice_status",
+        "ACCESS EXCLUSIVE"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-multi-03",
+      "category": "multi_document",
+      "tenant_key": "org-a",
+      "query": "Attribution export shows ConnectTimeout during hostname resolution and DNS resolution failure for the upstream endpoint before a request was sent. Which network and timeout documents apply?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-connecttimeout",
+          "document_id": "pt-connecttimeout",
+          "relevance_grade": 3,
+          "rationale": "Explains ConnectTimeout during DNS resolution or TCP connect."
+        },
+        {
+          "chunk_id": "in-dns",
+          "document_id": "in-dns",
+          "relevance_grade": 2,
+          "rationale": "Covers DNS hostname resolution failure checks."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "ConnectTimeout"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-multi-04",
+      "category": "multi_document",
+      "tenant_key": "org-a",
+      "query": "The customer_dimension_refresh task failed first, and the dependent fact_aggregation task is now marked upstream_failed. Which dependency document and Airflow state document explain this chain?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pe-task-dependency",
+          "document_id": "pe-task-dependency",
+          "relevance_grade": 3,
+          "rationale": "Explains fact_aggregation depends on customer_dimension_refresh."
+        },
+        {
+          "chunk_id": "pe-upstream-failed",
+          "document_id": "pe-upstream-failed",
+          "relevance_grade": 2,
+          "rationale": "Explains Airflow upstream_failed means skipped due to upstream failure."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "fact_aggregation",
+        "customer_dimension_refresh"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-multi-05",
+      "category": "multi_document",
+      "tenant_key": "org-a",
+      "query": "An expired job lease was reclaimed by another worker and a duplicate job delivery may occur; handlers must be idempotent and reload authoritative state. Which two worker documents describe the reclaim and idempotency requirements?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "wj-lease-expired",
+          "document_id": "wj-lease-expired",
+          "relevance_grade": 3,
+          "rationale": "Covers expired lease reclaim and fencing original worker."
+        },
+        {
+          "chunk_id": "wj-idempotency",
+          "document_id": "wj-idempotency",
+          "relevance_grade": 2,
+          "rationale": "Covers duplicate job delivery idempotency requirement."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "lease"
+      ],
+      "split": "heldout"
+    },
+    {
+      "query_id": "v5-multi-06",
+      "category": "multi_document",
+      "tenant_key": "org-a",
+      "query": "Snowflake role TRANSFORM_ROLE lacks USAGE on schema ANALYTICS causing permission denied, related to a revoked warehouse SELECT grant for the finance_load role. Which permission documents apply?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "au-snowflake-usage",
+          "document_id": "au-snowflake-usage",
+          "relevance_grade": 3,
+          "rationale": "Covers missing USAGE on schema ANALYTICS for TRANSFORM_ROLE."
+        },
+        {
+          "chunk_id": "au-revoked-grant",
+          "document_id": "au-revoked-grant",
+          "relevance_grade": 2,
+          "rationale": "Covers revoked SELECT grant and grant history checks."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "ANALYTICS",
+        "finance_load"
+      ],
+      "split": "dev"
+    },
+    {
+      "query_id": "v5-multi-07",
+      "category": "multi_document",
+      "tenant_key": "org-a",
+      "query": "Warehouse queries are waiting in the warehouse queue because concurrency slots are occupied, while Airflow task concurrency pool slots are also saturated and tasks wait queued. Which two queueing documents apply?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "pt-warehouse-queue",
+          "document_id": "pt-warehouse-queue",
+          "relevance_grade": 3,
+          "rationale": "Explains warehouse query queued when concurrency slots are occupied."
+        },
+        {
+          "chunk_id": "pt-pool-saturated",
+          "document_id": "pt-pool-saturated",
+          "relevance_grade": 2,
+          "rationale": "Explains Airflow task concurrency pool saturation."
+        }
+      ],
+      "insufficient_knowledge": false,
+      "technical_identifiers": [
+        "pool_slots"
+      ],
+      "split": "dev"
+    }
+  ]
+}

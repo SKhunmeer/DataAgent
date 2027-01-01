@@ -43,7 +43,25 @@ from app.rag.retrieval.sparse import lexical_score, sparse_rank
 from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
 
 _NAMESPACE = UUID("c4d389cc-03ae-47ee-b19f-2d1ad038d9a1")
-STRATEGIES = ("dense", "sparse", "hybrid", "hybrid_reranked", "mmr")
+STRATEGIES = (
+    "dense",
+    "sparse",
+    "hybrid",
+    "hybrid_reranked",
+    "hybrid_mmr",
+    "hybrid_reranked_mmr",
+)
+
+
+def _fixture_components(strategy: str, *, reranker_enabled: bool) -> list[str]:
+    if strategy in {"dense", "sparse"}:
+        return [strategy]
+    components = ["dense", "sparse", "rrf"]
+    if strategy in {"hybrid_reranked", "hybrid_reranked_mmr"} and reranker_enabled:
+        components.append("reranker")
+    if strategy in {"hybrid_mmr", "hybrid_reranked_mmr"}:
+        components.append("mmr")
+    return components
 
 
 class _DeterministicReranker:
@@ -167,13 +185,15 @@ def _strategy_candidates(
             reciprocal_rank_fusion(dense, sparse, top_k=max(top_k, 30)),
             effective_config,
         )
-        if strategy == "hybrid_reranked":
+        if strategy in {"hybrid_reranked", "hybrid_reranked_mmr"}:
             ranked = _fixture_rerank(query.query, ranked, max(top_k, 30))
-        elif strategy == "mmr":
+        if strategy in {"hybrid_mmr", "hybrid_reranked_mmr"}:
             ranked = select_mmr(
-                ranked, top_k=max(top_k, 30), lambda_mult=effective_config.mmr_lambda
+                ranked,
+                top_k=max(top_k, 30),
+                lambda_mult=effective_config.mmr_lambda,
+                duplicate_similarity_threshold=effective_config.duplicate_similarity_threshold,
             )
-        ranked = _relevant_candidates(ranked, effective_config)
     return ranked[:top_k]
 
 
@@ -299,10 +319,21 @@ async def evaluate_dataset(
     measure_latency: bool = False,
     embedder: EmbeddingProvider | None = None,
 ) -> RAGEvaluationReport:
+    """Run the synthetic in-memory fixture comparison.
+
+    This function intentionally does not implement the production retrieval
+    path. It is only for deterministic fixture analysis and is always labelled
+    as a test-double evaluation. Live evaluation must use the PostgreSQL
+    production path (``evaluate_live_dataset``), which calls RetrievalService.
+    """
     if top_k < 1:
         raise ValueError("top_k must be positive")
     config = RAGConfig()
-    using_live_embedder = embedder is not None
+    if embedder is not None and not isinstance(embedder, DeterministicTestEmbeddingProvider):
+        raise ValueError(
+            "fixture evaluation only supports the deterministic test embedder; "
+            "use evaluate_live_dataset for a configured embedding provider"
+        )
     embedder = embedder or DeterministicTestEmbeddingProvider()
     vectors = (await embedder.embed_documents([item.content for item in dataset.documents])).vectors
     chunks, id_lookup = _build_chunks(dataset, vectors, embedder.model_name, embedder.dimensions)
@@ -333,6 +364,7 @@ async def evaluate_dataset(
                 **_summarize_queries(
                     query_results, labelled, latencies_ms, measure_latency=measure_latency
                 ),
+                executed_components=_fixture_components(strategy, reranker_enabled=True),
                 per_query=query_results,
             )
         )
@@ -346,16 +378,17 @@ async def evaluate_dataset(
             )
         )
     return RAGEvaluationReport(
-        evaluation_mode=(
-            "live_embedding_provider" if using_live_embedder else "deterministic_test_double"
-        ),
+        evaluation_mode="deterministic_test_double",
+        embedding_provider_kind="synthetic_test_double",
+        embedding_is_synthetic=True,
         dataset_version=dataset.dataset_version,
         evaluated_at=evaluated_at or datetime.now(UTC),
         top_k=top_k,
         embedding_model=embedder.model_name,
         reranker_model="deterministic-fixture-reranker-v1",
         retrieval_configuration={
-            "embedding_provider": "configured" if using_live_embedder else "deterministic_test",
+            "embedding_provider": "deterministic_test",
+            "path": "in_memory_fixture_not_production",
             "rrf_k": config.hybrid_rrf_k,
             "dense_weight": config.dense_weight,
             "sparse_weight": config.sparse_weight,
@@ -388,19 +421,23 @@ async def evaluate_dataset(
     )
 
 
-async def evaluate_postgres_dataset(
+async def _evaluate_production_dataset(
     dataset: RetrievalDataset,
     session,
     *,
+    config: RAGConfig,
+    embedder: EmbeddingProvider,
+    reranker,
+    reranker_model: str | None,
+    evaluation_mode: str,
+    embedding_provider_kind: str,
     top_k: int = 5,
     evaluated_at: datetime | None = None,
     measure_latency: bool = False,
-    embedder: EmbeddingProvider | None = None,
 ) -> RAGEvaluationReport:
-    """Exercise PostgreSQL ingestion/repository/retrieval with deterministic provider doubles."""
+    """Evaluate through the real IngestionService, repository, and RetrievalService."""
     from app.models.identity import Organization
     from app.models.knowledge import KnowledgeDocument
-    from app.rag.config import RAGConfig
     from app.rag.indexing.repository import KnowledgeRepository
     from app.rag.ingestion.pipeline import IngestionService
     from app.rag.retrieval.service import RetrievalService
@@ -408,6 +445,10 @@ async def evaluate_postgres_dataset(
 
     if top_k < 1:
         raise ValueError("top_k must be positive")
+    if config.embedding_model and embedder.model_name != config.embedding_model:
+        raise ValueError("embedding provider model does not match production configuration")
+    if config.embedding_model and embedder.dimensions != config.embedding_dimensions:
+        raise ValueError("embedding provider dimensions do not match production configuration")
     run_key = uuid5(_NAMESPACE, f"postgres-eval:{datetime.now(UTC).isoformat()}:{id(session)}")
     tenant_keys = sorted({item.tenant_key for item in dataset.documents})
     organizations = {
@@ -421,18 +462,6 @@ async def evaluate_postgres_dataset(
     await session.flush()
     await session.commit()
     org_ids = {key: row.id for key, row in organizations.items()}
-    using_live_embedder = embedder is not None
-    embedder = embedder or DeterministicTestEmbeddingProvider()
-    config = RAGConfig(
-        enabled=True,
-        embedding_model=embedder.model_name,
-        embedding_dimensions=embedder.dimensions,
-        dense_batch_size=128,
-        sparse_candidate_limit=100,
-        retrieval_top_k=top_k,
-        reranker_enabled=True,
-        reranker_top_n=max(top_k, 30),
-    )
     id_state = {"prefix": "", "counter": 0}
 
     def _stable_id() -> UUID:
@@ -446,7 +475,7 @@ async def evaluate_postgres_dataset(
     repository = KnowledgeRepository(session, id_factory=_stable_id)
     ingestion = IngestionService(repository, config=config, embedder=embedder)
     retrieval = RetrievalService(
-        repository, config=config, embedder=embedder, reranker=_DeterministicReranker()
+        repository, config=config, embedder=embedder, reranker=reranker
     )
     source_to_chunk: dict[str, str] = {}
     org_to_key = {value: key for key, value in org_ids.items()}
@@ -475,6 +504,7 @@ async def evaluate_postgres_dataset(
         for strategy in STRATEGIES:
             per_query: list[QueryMetrics] = []
             latencies_ms: list[float] = []
+            observed_components: list[str] = []
             for query in dataset.queries:
                 started = time.perf_counter()
                 result = await retrieval.retrieve(
@@ -485,6 +515,8 @@ async def evaluate_postgres_dataset(
                     top_k=top_k,
                 )
                 latencies_ms.append(max(0.0, (time.perf_counter() - started) * 1_000))
+                if not observed_components:
+                    observed_components = list(result.trace.executed_components)
                 mapped = [source_to_chunk[item.source_reference] for item in result.records]
                 grades = {item.chunk_id: item.relevance_grade for item in query.relevant_chunks}
                 relevant = set(grades)
@@ -531,11 +563,12 @@ async def evaluate_postgres_dataset(
             ]
             strategy_results.append(
                 StrategyMetrics(
-                    strategy=strategy,
+                    strategy=strategy,  # type: ignore[arg-type]
                     query_count=len(per_query),
                     **_summarize_queries(
                         per_query, labelled, latencies_ms, measure_latency=measure_latency
                     ),
+                    executed_components=observed_components,
                     per_query=per_query,
                 )
             )
@@ -549,21 +582,26 @@ async def evaluate_postgres_dataset(
                 )
             )
         return RAGEvaluationReport(
-            evaluation_mode=(
-                "live_embedding_provider"
-                if using_live_embedder
-                else "postgres_production_path_test_double"
-            ),
+            evaluation_mode=evaluation_mode,  # type: ignore[arg-type]
+            embedding_provider_kind=embedding_provider_kind,  # type: ignore[arg-type]
+            embedding_is_synthetic=embedding_provider_kind == "synthetic_test_double",
             dataset_version=dataset.dataset_version,
             evaluated_at=evaluated_at or datetime.now(UTC),
             top_k=top_k,
             embedding_model=embedder.model_name,
-            reranker_model="deterministic-test-reranker-v1",
+            reranker_model=reranker_model,
             retrieval_configuration={
                 "storage": "postgresql",
                 "path": "IngestionService+KnowledgeRepository+RetrievalService",
+                "embedding_provider": (
+                    "deterministic_test"
+                    if embedding_provider_kind == "synthetic_test_double"
+                    else "configured"
+                ),
                 "dense_batch_size": config.dense_batch_size,
                 "rrf_k": config.hybrid_rrf_k,
+                "dense_weight": config.dense_weight,
+                "sparse_weight": config.sparse_weight,
                 "mmr_lambda": config.mmr_lambda,
                 "min_dense_score": config.min_dense_score,
                 "strong_dense_score": config.strong_dense_score,
@@ -601,6 +639,81 @@ async def evaluate_postgres_dataset(
             delete(Organization).where(Organization.id.in_(list(org_ids.values())))
         )
         await session.commit()
+
+
+async def evaluate_postgres_dataset(
+    dataset: RetrievalDataset,
+    session,
+    *,
+    top_k: int = 5,
+    evaluated_at: datetime | None = None,
+    measure_latency: bool = False,
+    embedder: EmbeddingProvider | None = None,
+) -> RAGEvaluationReport:
+    """Exercise PostgreSQL production retrieval path with deterministic test doubles."""
+    if embedder is not None and not isinstance(embedder, DeterministicTestEmbeddingProvider):
+        raise ValueError(
+            "postgres test-double evaluation only supports the deterministic test embedder; "
+            "use evaluate_live_dataset for a configured embedding provider"
+        )
+    active_embedder = embedder or DeterministicTestEmbeddingProvider()
+    config = RAGConfig(
+        enabled=True,
+        embedding_model=active_embedder.model_name,
+        embedding_dimensions=active_embedder.dimensions,
+        dense_batch_size=128,
+        sparse_candidate_limit=100,
+        retrieval_top_k=top_k,
+        reranker_enabled=True,
+        reranker_top_n=max(top_k, 30),
+    )
+    return await _evaluate_production_dataset(
+        dataset,
+        session,
+        config=config,
+        embedder=active_embedder,
+        reranker=_DeterministicReranker(),
+        reranker_model="deterministic-test-reranker-v1",
+        evaluation_mode="postgres_production_path_test_double",
+        embedding_provider_kind="synthetic_test_double",
+        top_k=top_k,
+        evaluated_at=evaluated_at,
+        measure_latency=measure_latency,
+    )
+
+
+async def evaluate_live_dataset(
+    dataset: RetrievalDataset,
+    session,
+    *,
+    settings=None,
+    top_k: int = 5,
+    evaluated_at: datetime | None = None,
+    measure_latency: bool = False,
+) -> RAGEvaluationReport:
+    """Evaluate live retrieval through production configuration and RetrievalService."""
+    from app.config import get_settings
+    from app.rag.service import build_embedding_provider, build_reranker, rag_config_from_settings
+
+    current = settings or get_settings()
+    config = rag_config_from_settings(current)
+    if not config.enabled:
+        raise ValueError("RAG must be enabled for live evaluation")
+    embedder = build_embedding_provider(current)
+    reranker = build_reranker(config)
+    return await _evaluate_production_dataset(
+        dataset,
+        session,
+        config=config,
+        embedder=embedder,
+        reranker=reranker,
+        reranker_model=config.reranker_model if config.reranker_enabled else None,
+        evaluation_mode="postgres_production_path_live_embedding_provider",
+        embedding_provider_kind="configured_provider",
+        top_k=top_k,
+        evaluated_at=evaluated_at,
+        measure_latency=measure_latency,
+    )
 
 
 def _summary_row(item: StrategyMetrics | SplitStrategyMetrics) -> str:
@@ -661,8 +774,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("fixture", "postgres", "live"),
         default="fixture",
         help=(
-            "fixture uses in-memory ranking; postgres uses the production retrieval path "
-            "with test doubles; live requires configured embedding credentials"
+            "fixture uses in-memory ranking (synthetic); postgres uses the production "
+            "RetrievalService with test doubles; live uses production configuration "
+            "and RetrievalService with configured embedding credentials"
         ),
     )
     return parser
@@ -688,18 +802,23 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             report = asyncio.run(run_postgres())
         elif args.mode == "live":
-            from app.rag.service import build_embedding_provider
+            from app.config import get_settings
+            from app.db.session import SessionLocal
 
-            live_embedder = build_embedding_provider()
-            report = asyncio.run(
-                evaluate_dataset(
-                    dataset,
-                    top_k=args.top_k,
-                    evaluated_at=timestamp,
-                    measure_latency=args.measure_latency,
-                    embedder=live_embedder,
-                )
-            )
+            settings = get_settings()
+
+            async def run_live() -> RAGEvaluationReport:
+                async with SessionLocal() as session:
+                    return await evaluate_live_dataset(
+                        dataset,
+                        session,
+                        settings=settings,
+                        top_k=args.top_k,
+                        evaluated_at=timestamp,
+                        measure_latency=args.measure_latency,
+                    )
+
+            report = asyncio.run(run_live())
         else:
             report = asyncio.run(
                 evaluate_dataset(

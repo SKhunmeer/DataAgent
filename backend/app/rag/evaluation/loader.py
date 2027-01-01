@@ -49,13 +49,16 @@ def load_retrieval_dataset(path: str | Path) -> RetrievalDataset:
                 continue
             if item.document_id is not None and item.document_id != document.document_id:
                 issues.append(f"{query.query_id}: relevant chunk document_id does not match corpus")
-            if dataset.dataset_version == "rag-v4":
+            if dataset.dataset_version in {"rag-v4", "rag-v5"}:
                 if item.document_id is None:
                     issues.append(f"{query.query_id}: relevant chunk requires document_id")
                 if not item.rationale:
                     issues.append(f"{query.query_id}: relevant chunk requires rationale")
-        if dataset.dataset_version == "rag-v4" and query.split not in {"dev", "heldout"}:
-            issues.append(f"{query.query_id}: rag-v4 query requires a dev or heldout split")
+        if dataset.dataset_version in {"rag-v4", "rag-v5"} and query.split not in {
+            "dev",
+            "heldout",
+        }:
+            issues.append(f"{query.query_id}: query requires a dev or heldout split")
         if redact_text(query.query, max_length=len(query.query) + 1) != query.query:
             issues.append(f"{query.query_id}: credential-shaped query is not allowed")
     for document in dataset.documents:

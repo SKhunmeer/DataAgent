@@ -202,7 +202,9 @@ def test_v4_split_results_are_reported_for_all_strategies() -> None:
         evaluate_dataset(dataset, top_k=5, evaluated_at=datetime(2026, 1, 1, tzinfo=UTC))
     )
     assert [item.strategy for item in report.strategies] == list(STRATEGIES)
-    assert len(report.weak_query_ids) == 19
+    # Dense and hybrid now share the same unanswerable false-positive set
+    # because hybrid no longer rejects dense-only semantic candidates.
+    assert len(report.weak_query_ids) == 20
     assert "v4-amb-01" in report.weak_query_ids
     assert len(report.split_results) == len(STRATEGIES) * 2
     for split, expected_count in (("dev", 70), ("heldout", 30)):

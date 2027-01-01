@@ -1,0 +1,28 @@
+DataSentinel RAG evaluation rag-retrieval-evaluator-v1.0 / rag-v5
+Mode: postgres_production_path_test_double; queries: 163; top-k: 5
+Embedding: deterministic-test-hash-v1-128d; reranker: deterministic-test-reranker-v1
+strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms
+dense                0.201  0.854  0.824  0.825  0.902  0.829  0.939  1.000  n/a
+sparse               0.206  0.865  0.883  0.870  0.902  0.895  0.969  1.000  n/a
+hybrid               0.207  0.871  0.885  0.876  0.914  0.898  0.939  1.000  n/a
+hybrid_reranked      0.210  0.880  0.897  0.886  0.920  0.906  0.939  1.000  n/a
+hybrid_mmr           0.205  0.865  0.882  0.866  0.914  0.879  0.939  1.000  n/a
+hybrid_reranked_mmr  0.210  0.880  0.897  0.886  0.920  0.904  0.939  1.000  n/a
+
+split: dev
+strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms
+dense                0.198  0.841  0.821  0.819  0.896  0.823  0.930  1.000  n/a
+sparse               0.205  0.857  0.878  0.861  0.896  0.893  0.974  1.000  n/a
+hybrid               0.207  0.865  0.881  0.871  0.913  0.895  0.930  1.000  n/a
+hybrid_reranked      0.210  0.878  0.893  0.883  0.922  0.908  0.930  1.000  n/a
+hybrid_mmr           0.205  0.861  0.878  0.863  0.913  0.876  0.930  1.000  n/a
+hybrid_reranked_mmr  0.210  0.878  0.893  0.883  0.922  0.908  0.930  1.000  n/a
+
+split: heldout
+strategy             P@k    R@k    MRR    nDCG   Hit    MAP    insuff  tenant  lat_ms
+dense                0.208  0.885  0.831  0.840  0.917  0.843  0.958  1.000  n/a
+sparse               0.208  0.885  0.896  0.891  0.917  0.899  0.958  1.000  n/a
+hybrid               0.208  0.885  0.896  0.887  0.917  0.904  0.958  1.000  n/a
+hybrid_reranked      0.208  0.885  0.906  0.892  0.917  0.902  0.958  1.000  n/a
+hybrid_mmr           0.204  0.875  0.892  0.872  0.917  0.884  0.958  1.000  n/a
+hybrid_reranked_mmr  0.208  0.885  0.906  0.892  0.917  0.897  0.958  1.000  n/a

@@ -61,7 +61,17 @@ class RetrievalService:
         filters: RetrievalFilter | None = None,
         top_k: int | None = None,
     ) -> RetrievalResponse:
-        if strategy not in {"dense", "sparse", "hybrid", "hybrid_reranked", "mmr"}:
+        if strategy == "mmr":
+            # Backward-compatible alias: MMR always operates on hybrid results.
+            strategy = "hybrid_mmr"
+        if strategy not in {
+            "dense",
+            "sparse",
+            "hybrid",
+            "hybrid_reranked",
+            "hybrid_mmr",
+            "hybrid_reranked_mmr",
+        }:
             raise ValueError("unsupported retrieval strategy")
         limit = top_k or self.config.retrieval_top_k
         if not 1 <= limit <= 100:
@@ -76,7 +86,13 @@ class RetrievalService:
         sparse_latency: float | None = None
         rerank_latency: float | None = None
 
-        if strategy in {"dense", "hybrid", "hybrid_reranked", "mmr"}:
+        if strategy in {
+            "dense",
+            "hybrid",
+            "hybrid_reranked",
+            "hybrid_mmr",
+            "hybrid_reranked_mmr",
+        }:
             if self.embedder is None:
                 dense_error = "embedding_provider_unavailable"
             else:
@@ -115,7 +131,13 @@ class RetrievalService:
                     raise RetrievalError(dense_error)
                 errors.append(dense_error)
 
-        if strategy in {"sparse", "hybrid", "hybrid_reranked", "mmr"}:
+        if strategy in {
+            "sparse",
+            "hybrid",
+            "hybrid_reranked",
+            "hybrid_mmr",
+            "hybrid_reranked_mmr",
+        }:
             sparse_started = time.perf_counter()
             merged_sparse: dict[UUID, tuple[KnowledgeChunk, float]] = {}
             sparse_coverage: dict[UUID, float] = {}
@@ -209,8 +231,15 @@ class RetrievalService:
                 strategy=strategy,
             )
 
+        executed_components: list[str] = [strategy]
+        if strategy in {"dense", "sparse"}:
+            executed_components = [strategy]
+        elif strategy in {"hybrid", "hybrid_reranked", "hybrid_mmr", "hybrid_reranked_mmr"}:
+            executed_components = ["dense", "sparse", "rrf"]
+        rerank_requested = strategy in {"hybrid_reranked", "hybrid_reranked_mmr"}
+        mmr_requested = strategy in {"hybrid_mmr", "hybrid_reranked_mmr"}
         rerank_failed = False
-        if strategy == "hybrid_reranked" and self.config.reranker_enabled:
+        if rerank_requested and self.config.reranker_enabled:
             if self.reranker is None:
                 errors.append("reranker_provider_unavailable")
                 rerank_failed = True
@@ -232,6 +261,7 @@ class RetrievalService:
                         )
                         for index, (candidate, score) in enumerate(reranked, start=1)
                     ]
+                    executed_components.append("reranker")
                 except Exception as exc:
                     rerank_failed = True
                     errors.append("reranking_provider_failure")
@@ -243,13 +273,18 @@ class RetrievalService:
                         },
                     )
                 rerank_latency = max(0.0, (time.perf_counter() - rerank_started) * 1_000)
-        if strategy == "mmr":
+            elif not ranked:
+                executed_components.append("reranker")
+        elif rerank_requested and not self.config.reranker_enabled:
+            errors.append("reranker_disabled")
+        if mmr_requested:
             ranked = select_mmr(
                 ranked,
                 top_k=max(limit, self.config.reranker_top_n),
                 lambda_mult=self.config.mmr_lambda,
                 duplicate_similarity_threshold=self.config.duplicate_similarity_threshold,
             )
+            executed_components.append("mmr")
         selected = self._suppress_duplicates(ranked, limit)
         context_started = time.perf_counter()
         selected = await self._expand_and_budget(selected, self.config.context_token_budget)
@@ -284,6 +319,7 @@ class RetrievalService:
             rerank_failed=rerank_failed,
             relevance_filtered_count=relevance_filtered_count,
             error_categories=errors,
+            executed_components=executed_components,
         )
         return RetrievalResponse(records=records, trace=trace)
 

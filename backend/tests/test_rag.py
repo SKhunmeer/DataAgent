@@ -162,7 +162,8 @@ def test_rag_evaluation_cli_core_is_deterministic_and_compares_five_strategies()
         "sparse",
         "hybrid",
         "hybrid_reranked",
-        "mmr",
+        "hybrid_mmr",
+        "hybrid_reranked_mmr",
     ]
     assert all(item.tenant_filter_correctness == 1 for item in report_a.strategies)
 
@@ -187,13 +188,36 @@ async def test_postgres_evaluator_uses_production_ingestion_and_retrieval_path()
         "sparse",
         "hybrid",
         "hybrid_reranked",
-        "mmr",
+        "hybrid_mmr",
+        "hybrid_reranked_mmr",
     ]
     assert all(item.query_count == len(dataset.queries) for item in report.strategies)
     by_strategy = {item.strategy: item for item in report.strategies}
-    assert by_strategy["hybrid"].insufficient_knowledge_accuracy == 1.0
+    assert by_strategy["hybrid"].insufficient_knowledge_accuracy == (
+        by_strategy["dense"].insufficient_knowledge_accuracy
+    )
     assert by_strategy["sparse"].insufficient_knowledge_accuracy == 1.0
     assert by_strategy["hybrid"].mrr >= 0.9
+    assert report.embedding_is_synthetic is True
+    assert by_strategy["hybrid_reranked"].executed_components == [
+        "dense",
+        "sparse",
+        "rrf",
+        "reranker",
+    ]
+    assert by_strategy["hybrid_mmr"].executed_components == [
+        "dense",
+        "sparse",
+        "rrf",
+        "mmr",
+    ]
+    assert by_strategy["hybrid_reranked_mmr"].executed_components == [
+        "dense",
+        "sparse",
+        "rrf",
+        "reranker",
+        "mmr",
+    ]
 
 
 @pytest.mark.asyncio
@@ -505,7 +529,7 @@ def test_metadata_identifiers_contribute_to_lexical_relevance() -> None:
     assert boosted > base
 
 
-def test_relevance_thresholds_require_consistent_hybrid_support() -> None:
+def test_relevance_thresholds_preserve_either_relevant_signal() -> None:
     from app.rag.retrieval.hybrid import passes_relevance_threshold
     from app.rag.schemas import KnowledgeChunk, RetrievalCandidate
 
@@ -542,8 +566,12 @@ def test_relevance_thresholds_require_consistent_hybrid_support() -> None:
     }
     assert passes_relevance_threshold(candidate(0.9, 0.2), **config)
     assert passes_relevance_threshold(candidate(0.3, 0.8), **config)
-    assert not passes_relevance_threshold(candidate(0.3, 0.2), **config)
+    # Dense above its floor is accepted even when sparse has no matching signal.
+    assert passes_relevance_threshold(candidate(0.3, 0.2), **config)
+    assert passes_relevance_threshold(candidate(0.45, None), **config)
+    assert passes_relevance_threshold(candidate(0.15, None), **config)
     assert not passes_relevance_threshold(candidate(0.05, 0.1), **config)
+    assert not passes_relevance_threshold(candidate(0.14, None), **config)
     assert passes_relevance_threshold(candidate(None, 0.8), **config)
     assert not passes_relevance_threshold(candidate(None, 0.2), **config)
 

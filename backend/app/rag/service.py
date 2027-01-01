@@ -78,6 +78,20 @@ def build_embedding_provider(settings: Settings | None = None):
     return OpenAICompatibleEmbeddingProvider(current)
 
 
+def build_reranker(config: RAGConfig) -> CompatibleHttpReranker | None:
+    """Build the configured reranker adapter or return None when disabled."""
+    if not config.reranker_enabled:
+        return None
+    if not (config.reranker_url and config.reranker_api_key and config.reranker_model):
+        raise RetrievalError("reranker_configuration_missing")
+    return CompatibleHttpReranker(
+        config.reranker_url,
+        config.reranker_api_key,
+        config.reranker_model,
+        config.reranker_timeout_seconds,
+    )
+
+
 def build_retrieval_service(
     session: AsyncSession, settings: Settings | None = None
 ) -> RetrievalService:
@@ -90,21 +104,11 @@ def build_retrieval_service(
         if current.openai_api_key.strip() and config.embedding_model.strip()
         else None
     )
-    reranker = None
-    if config.reranker_enabled:
-        if not (config.reranker_url and config.reranker_api_key and config.reranker_model):
-            raise RetrievalError("reranker_configuration_missing")
-        reranker = CompatibleHttpReranker(
-            config.reranker_url,
-            config.reranker_api_key,
-            config.reranker_model,
-            config.reranker_timeout_seconds,
-        )
     return RetrievalService(
         KnowledgeRepository(session),
         config=config,
         embedder=embedder,
-        reranker=reranker,
+        reranker=build_reranker(config),
     )
 
 
@@ -121,20 +125,73 @@ def build_ingestion_service(
     return IngestionService(KnowledgeRepository(session), config=config, embedder=embedder)
 
 
+MAX_INVESTIGATION_QUERY_CHARS = 512
+MAX_INVESTIGATION_QUERY_TERMS = 48
+_UNINFORMATIVE_ERROR_TYPES = frozenset(
+    {"", "error", "error_message", "exception", "failure", "unknown"}
+)
+
+
+def _deduplicate_query_terms(parts: list[str], *, max_terms: int) -> str:
+    """Keep first occurrence of each case-insensitive token, preserving identifiers."""
+    seen: set[str] = set()
+    tokens: list[str] = []
+    for part in parts:
+        for token in part.split():
+            key = token.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            tokens.append(token)
+            if len(tokens) >= max_terms:
+                return " ".join(tokens)[:MAX_INVESTIGATION_QUERY_CHARS].rstrip()
+    return " ".join(tokens)[:MAX_INVESTIGATION_QUERY_CHARS].rstrip()
+
+
 def investigation_retrieval_query(context: InvestigationContext) -> str:
+    """Build a short, focused retrieval query from observed failure facts.
+
+    The original InvestigationContext stays unchanged and is preserved
+    separately as the investigation context. Only error types, actual error
+    messages, failed task and pipeline names, and technical identifiers from
+    those messages are used for retrieval. Titles, descriptions, task IDs,
+    status labels, and other metadata are excluded unless no structured error
+    fact exists.
+    """
     projected = project_investigation_context(context).model_input
-    parts = [
-        str(projected.incident.get("title", "")),
-        str(projected.incident.get("description", "")),
-    ]
+    parts: list[str] = []
+    has_failure_detail = False
     for item in projected.errors.items[:8]:
-        parts.extend(str(item.get(key, "")) for key in ("error_type", "message", "classification"))
+        error_type = str(item.get("error_type", "")).strip()
+        if error_type and error_type.casefold() not in _UNINFORMATIVE_ERROR_TYPES:
+            parts.append(error_type)
+            has_failure_detail = True
+        message = str(item.get("message", "")).strip()
+        if message:
+            parts.append(message)
+            has_failure_detail = True
+        classification = str(item.get("classification", "")).strip()
+        if classification and message:
+            parts.append(classification)
     for item in projected.failed_tasks.items[:8]:
-        parts.extend(str(item.get(key, "")) for key in ("task_name", "task_id", "status"))
+        if item.get("failed") is False or item.get("status") == "success":
+            continue
+        task_name = str(item.get("task_name", "")).strip()
+        if task_name:
+            parts.append(task_name)
+            has_failure_detail = True
     for item in projected.pipeline.items[:3]:
-        parts.extend(str(item.get(key, "")) for key in ("name", "orchestrator"))
-    query = " ".join(part.strip() for part in parts if part and part.strip())
-    return query[:4_000]
+        name = str(item.get("name", "")).strip()
+        if name:
+            parts.append(name)
+            has_failure_detail = True
+    if not has_failure_detail:
+        parts = []
+        fallback = str(projected.incident.get("description", "")).strip()
+        if fallback:
+            parts.append(fallback)
+    deduplicated = list(dict.fromkeys(part for part in parts if part))
+    return _deduplicate_query_terms(deduplicated, max_terms=MAX_INVESTIGATION_QUERY_TERMS)
 
 
 async def retrieve_for_investigation_detailed(
