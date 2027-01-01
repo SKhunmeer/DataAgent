@@ -72,6 +72,7 @@ class QueryMetrics(StrictRAGModel):
     tenant_filter_correct: bool
     retrieved_chunk_ids: list[str]
     missing_relevant_chunk_ids: list[str]
+    executed_components: list[str] = Field(default_factory=list)
 
 
 RetrievalStrategyName = Literal[
@@ -146,6 +147,7 @@ class RAGEvaluationReport(StrictRAGModel):
     embedding_model: str
     reranker_model: str | None = None
     retrieval_configuration: dict[str, str | int | float | bool]
+    execution_environment: dict[str, str] = Field(default_factory=dict)
     query_count: int
     failed_query_ids: list[str]
     weak_query_ids: list[str] = Field(default_factory=list)

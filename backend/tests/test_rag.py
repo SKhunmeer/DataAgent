@@ -199,6 +199,13 @@ async def test_postgres_evaluator_uses_production_ingestion_and_retrieval_path()
     assert by_strategy["sparse"].insufficient_knowledge_accuracy == 1.0
     assert by_strategy["hybrid"].mrr >= 0.9
     assert report.embedding_is_synthetic is True
+    assert report.execution_environment["python_version"]
+    assert report.execution_environment["system"]
+    assert all(
+        tuple(query.executed_components) == tuple(strategy.executed_components)
+        for strategy in report.strategies
+        for query in strategy.per_query
+    )
     assert by_strategy["hybrid_reranked"].executed_components == [
         "dense",
         "sparse",

@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import platform
 import sys
 import time
 from collections.abc import Sequence
@@ -51,6 +52,15 @@ STRATEGIES = (
     "hybrid_mmr",
     "hybrid_reranked_mmr",
 )
+
+
+def _execution_environment() -> dict[str, str]:
+    return {
+        "python_version": platform.python_version(),
+        "python_implementation": platform.python_implementation(),
+        "system": platform.system(),
+        "machine": platform.machine(),
+    }
 
 
 def _fixture_components(strategy: str, *, reranker_enabled: bool) -> list[str]:
@@ -278,6 +288,7 @@ def _query_metrics(
     ranked: list[RetrievalCandidate],
     id_lookup: dict[UUID, str],
     top_k: int,
+    executed_components: list[str] | None = None,
 ) -> QueryMetrics:
     ids = [id_lookup[item.chunk.id] for item in ranked]
     grades = {item.chunk_id: item.relevance_grade for item in query.relevant_chunks}
@@ -308,6 +319,7 @@ def _query_metrics(
         ),
         retrieved_chunk_ids=ids,
         missing_relevant_chunk_ids=sorted(relevant - set(ids)),
+        executed_components=executed_components or [],
     )
 
 
@@ -351,7 +363,16 @@ async def evaluate_dataset(
                 strategy, query, chunks, query_vectors[query.query_id], top_k, config
             )
             latencies_ms.append(max(0.0, (time.perf_counter() - started) * 1_000))
-            query_results.append(_query_metrics(strategy, query, ranked, id_lookup, top_k))
+            query_results.append(
+                _query_metrics(
+                    strategy,
+                    query,
+                    ranked,
+                    id_lookup,
+                    top_k,
+                    _fixture_components(strategy, reranker_enabled=True),
+                )
+            )
         labelled = [
             item
             for item, query in zip(query_results, dataset.queries, strict=True)
@@ -401,6 +422,7 @@ async def evaluate_dataset(
             "metadata_identifier_boost": True,
             "tenant_filter_before_retrieval": True,
         },
+        execution_environment=_execution_environment(),
         query_count=len(dataset.queries),
         failed_query_ids=[
             item.query_id
@@ -474,9 +496,7 @@ async def _evaluate_production_dataset(
     # Stable row IDs keep UUID tie-breaks identical across repeated benchmark runs.
     repository = KnowledgeRepository(session, id_factory=_stable_id)
     ingestion = IngestionService(repository, config=config, embedder=embedder)
-    retrieval = RetrievalService(
-        repository, config=config, embedder=embedder, reranker=reranker
-    )
+    retrieval = RetrievalService(repository, config=config, embedder=embedder, reranker=reranker)
     source_to_chunk: dict[str, str] = {}
     org_to_key = {value: key for key, value in org_ids.items()}
     try:
@@ -554,6 +574,7 @@ async def _evaluate_production_dataset(
                         ),
                         retrieved_chunk_ids=mapped,
                         missing_relevant_chunk_ids=sorted(relevant - set(mapped)),
+                        executed_components=list(result.trace.executed_components),
                     )
                 )
             labelled = [
@@ -610,6 +631,7 @@ async def _evaluate_production_dataset(
                 "min_sparse_coverage": config.min_sparse_coverage,
                 "metadata_identifier_boost": True,
             },
+            execution_environment=_execution_environment(),
             query_count=len(dataset.queries),
             failed_query_ids=[
                 item.query_id

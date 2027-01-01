@@ -67,11 +67,13 @@ stronger sparse evidence, then dense evidence, then a stable chunk ID.
 
 Every strategy applies configurable relevance floors (`RAG_MIN_DENSE_SCORE`,
 `RAG_STRONG_DENSE_SCORE`, `RAG_MIN_SPARSE_SCORE`, `RAG_STRONG_SPARSE_SCORE`,
-`RAG_MIN_SPARSE_COVERAGE`). A hybrid candidate must have both signals above
-their floor or a strong dense score; single-signal candidates must meet the
-signal floor (dense-only queries use the dense floor, hybrid dense-only
-candidates require the strong dense floor). Candidates below the floors are
-dropped before reranking/MMR, and the trace reports `relevance_filtered_count`.
+`RAG_MIN_SPARSE_COVERAGE`). A candidate passes when either signal clears its
+calibrated floor: dense at `min_dense_score`, or sparse at `min_sparse_score`
+with coverage (or an exact identifier boost at `strong_sparse_score`). Hybrid
+therefore preserves dense-only semantic matches that dense retrieval accepts,
+as well as sparse-only matches. Candidates below the floors are dropped before
+reranking/MMR, and the trace reports `relevance_filtered_count` and
+`executed_components`.
 PostgreSQL `ts_rank_cd` with the `simple` configuration gives about `0.1` per
 matched query term, so the sparse floor defaults to `0.10`. Exact technical
 identifier boosts add `1.0` per matched identifier and pass at
@@ -82,8 +84,10 @@ defaults are calibrated against the deterministic fixture embedder and must be
 recalibrated for a live embedding model.
 
 Reranking is optional and requires an explicitly configured compatible endpoint.
-MMR is available to evaluation and service callers to reduce near-duplicates
-while retaining source provenance. Exact duplicate hashes and near-duplicate text
+`hybrid_reranked` invokes reranking; `hybrid_mmr` invokes MMR; and
+`hybrid_reranked_mmr` invokes both in that order. Legacy `mmr` maps to
+`hybrid_mmr`. MMR reduces near-duplicates while retaining source provenance.
+Exact duplicate hashes and near-duplicate text
 (token Jaccard at `min(RAG_DUPLICATE_SIMILARITY_THRESHOLD, 0.85)`) are suppressed
 before parent-context expansion. Parent context is fetched in a batch. Context
 budgeting uses a conservative character-to-token estimate; it is not
@@ -133,11 +137,15 @@ adapter was not live-tested.
 ## Evaluation
 
 See [evaluation methodology](evaluation.md). The dedicated package and CLI are
-under `backend/app/rag/evaluation/`. Its synthetic dataset compares dense,
-sparse, hybrid, reranked and MMR strategies with deterministic test vectors and
-a local deterministic reranker. Its output is a reproducible test of the
-implementation against the fixture labels; it is not evidence of live
-embedding quality, production retrieval quality or AI diagnosis accuracy.
+under `backend/app/rag/evaluation/`. The current `rag-v5` synthetic benchmark
+has 163 queries (115 development, 48 held-out), 99 documents and 187
+rationale-backed labels. It compares six strategies (`dense`, `sparse`,
+`hybrid`, `hybrid_reranked`, `hybrid_mmr`, `hybrid_reranked_mmr`) through the
+PostgreSQL production path with deterministic test vectors and a local
+deterministic reranker, and records per-query component traces. Its output is a
+reproducible test of the implementation against the fixture labels; it is not
+evidence of live embedding quality, production retrieval quality or AI
+diagnosis accuracy.
 
 ## Limitations and follow-up
 

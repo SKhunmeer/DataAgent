@@ -192,42 +192,85 @@ retrieval path is **not implemented** and must not be claimed. See
 
 ## Evaluation
 
-The RAG benchmark has four reproducible datasets under
-`backend/app/rag/evaluation/datasets/`: `rag-v1` (11 queries, development
-baseline), `rag-v2` (14 queries, original expanded baseline), `rag-v3` (13
-queries, earlier held-out set) and `rag-v4` (100 queries, 99 documents, 70
-development / 30 held-out). `rag-v4` covers 10 categories with 120 graded,
-rationale-backed labels and two unanswerable queries. Five strategies are
-compared on identical queries, labels and settings: dense, sparse (keyword),
-hybrid, hybrid with deterministic reranking, and hybrid with reranking and MMR.
-Saved reports are in `evals/reports/`, including
-`evals/reports/rag-v4-report.md`.
+The current RAG benchmark is `rag-v5` under
+`backend/app/rag/evaluation/datasets/v5/retrieval.json`: **99 documents, 163
+queries, 115 development and 48 held-out queries, 187 rationale-backed
+relevance labels, 10 unanswerable queries**. It keeps the 100 `rag-v4` queries
+and adds 63 stress queries: 8 long incident-style, 7 noisy-context, 7
+paraphrased, 7 no-error-code, 7 similar-but-incorrect, 8 unanswerable, 5
+ambiguous, 7 identifier-heavy and 7 multi-document. Each label has a grade
+(3/2/1), document ID and rationale. Older datasets `rag-v1` through `rag-v4`
+and their saved reports remain unchanged as baselines.
+
+Six strategies use identical queries, labels and settings: `dense` (exact
+cosine), `sparse` (PostgreSQL full-text), `hybrid` (dense + sparse + RRF),
+`hybrid_reranked` (hybrid + reranker), `hybrid_mmr` (hybrid + MMR), and
+`hybrid_reranked_mmr` (hybrid + reranker + MMR). Each report records the
+components actually executed per strategy and per query.
+
+Measured results (`rag-v5`, PostgreSQL production path, `top_k=5`,
+`deterministic-test-hash-v1-128d` embedding and `deterministic-test-reranker-v1`
+reranker doubles). Development split (115 queries):
+
+| Strategy | P@5 | R@5 | MRR | nDCG@5 | Hit@5 | Insuff acc | Mean ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0.198 | 0.841 | 0.821 | 0.819 | 0.896 | 0.930 | 10.58 | 14.38 |
+| sparse | 0.205 | 0.857 | 0.878 | 0.861 | 0.896 | 0.974 | 26.35 | 71.56 |
+| hybrid | 0.207 | 0.865 | 0.881 | 0.871 | 0.913 | 0.930 | 28.83 | 78.11 |
+| hybrid_reranked | 0.210 | 0.878 | 0.893 | 0.883 | 0.922 | 0.930 | 37.55 | 80.62 |
+| hybrid_mmr | 0.205 | 0.861 | 0.878 | 0.863 | 0.913 | 0.930 | 42.81 | 95.99 |
+| hybrid_reranked_mmr | 0.210 | 0.878 | 0.893 | 0.883 | 0.922 | 0.930 | 32.14 | 60.44 |
+
+Held-out split (48 queries):
+
+| Strategy | P@5 | R@5 | MRR | nDCG@5 | Hit@5 | Insuff acc | Mean ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0.208 | 0.885 | 0.831 | 0.840 | 0.917 | 0.958 | 10.12 | 21.47 |
+| sparse | 0.208 | 0.885 | 0.896 | 0.891 | 0.917 | 0.958 | 25.32 | 56.56 |
+| hybrid | 0.208 | 0.885 | 0.896 | 0.887 | 0.917 | 0.958 | 27.91 | 67.19 |
+| hybrid_reranked | 0.208 | 0.885 | 0.906 | 0.892 | 0.917 | 0.958 | 37.08 | 100.41 |
+| hybrid_mmr | 0.204 | 0.875 | 0.892 | 0.872 | 0.917 | 0.958 | 41.17 | 98.10 |
+| hybrid_reranked_mmr | 0.208 | 0.885 | 0.906 | 0.892 | 0.917 | 0.958 | 35.14 | 87.17 |
+
+Tenant-filter correctness is `1.000` for all strategies. `hybrid_reranked_mmr`
+matches `hybrid_reranked` at rounded precision only: MMR ran and changed
+rankings on 69 of 163 queries, changing per-query nDCG@5 on 4 queries and
+overall exact nDCG@5 from `0.885613` to `0.885569`. Latency is one-machine
+wall-clock time and varies between runs.
 
 ```bash
 cd backend
-# Complete rag-v4 evaluation with latency
-uv run python -m app.rag.evaluation.runner --mode postgres --measure-latency \
-  --dataset app/rag/evaluation/datasets/v4/retrieval.json \
-  --output ../evals/reports/rag-v4-postgres-latency.json \
-  --summary ../evals/reports/rag-v4-postgres-latency-summary.txt \
+# Stable report (byte-for-byte reproducible with fixed timestamp)
+uv run python -m app.rag.evaluation.runner --mode postgres \
+  --dataset app/rag/evaluation/datasets/v5/retrieval.json \
+  --output ../evals/reports/rag-v5-postgres.json \
+  --summary ../evals/reports/rag-v5-postgres-summary.txt \
   --evaluated-at 2026-01-01T00:00:00Z
 
-# Original 14-query rag-v2 baseline (unchanged)
-uv run python -m app.rag.evaluation.runner --mode postgres \
-  --dataset app/rag/evaluation/datasets/v2/retrieval.json \
-  --output /tmp/rag-v2-postgres.json \
+# Report with wall-clock retrieval latency
+uv run python -m app.rag.evaluation.runner --mode postgres --measure-latency \
+  --dataset app/rag/evaluation/datasets/v5/retrieval.json \
+  --output ../evals/reports/rag-v5-postgres-latency.json \
+  --summary ../evals/reports/rag-v5-postgres-latency-summary.txt \
   --evaluated-at 2026-01-01T00:00:00Z
 ```
 
-On `rag-v4`, PostgreSQL sparse retrieval reaches Recall@5 `0.905` and nDCG@5
-`0.935` overall; held-out results are Recall@5 `0.917` and nDCG@5 `0.958`
-(30 queries). On the original `rag-v2` baseline, sparse retrieval remains
-Recall@5 `0.857` and nDCG@5 `0.818` (the previously reported `0.86` / `0.82`).
-These are synthetic, small-corpus results from test-only embedding/reranking
-doubles; they do not establish production retrieval quality. See
-[docs/rag/evaluation.md](docs/rag/evaluation.md) for the dataset map, metrics,
-per-query weak cases and limitations. Investigation evaluation (root-cause
-identity, evidence attribution, abstention) is separate and documented in
+Saved reports are in `evals/reports/`, including `rag-v5-report.md`,
+`rag-v5-postgres.json`, and `rag-v5-postgres-latency.json`. Reports record the
+dataset version, evaluator version, retrieval configuration, embedding/reranker
+implementation, strategy component traces, per-query results, and execution
+environment (Python version, system, machine).
+
+These are synthetic, small-corpus results from deterministic test doubles. They
+**do not** measure live semantic embedding quality or production retrieval
+quality, and the hash embedder is not a semantic model. For a resume, safe
+claims are limited to the reproducible synthetic benchmark size, split results,
+strategy comparison and tenant-filter metric stated above; do not claim
+production-ready RAG or semantic retrieval quality. See
+[docs/rag/evaluation.md](docs/rag/evaluation.md) for the full dataset
+composition, metric definitions, component traces, interpretation and
+limitations. Investigation evaluation (root-cause identity, evidence
+attribution, abstention) is separate and documented in
 [docs/evaluation/methodology.md](docs/evaluation/methodology.md); it requires
 no API key for the offline suite.
 

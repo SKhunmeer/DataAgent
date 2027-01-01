@@ -121,9 +121,7 @@ class FakeRepository:
             score = lexical_score(query, chunk.content, chunk.title, metadata=chunk.metadata)
             if score <= 0:
                 continue
-            coverage = lexical_coverage(
-                query, chunk.content, chunk.title, metadata=chunk.metadata
-            )
+            coverage = lexical_coverage(query, chunk.content, chunk.title, metadata=chunk.metadata)
             rows.append((chunk, score, coverage))
         rows.sort(key=lambda item: (-item[1], str(item[0].id)))
         return rows[:limit]
@@ -138,9 +136,7 @@ class RecordingReranker:
 
     async def rerank(self, query, candidates, *, top_n):
         self.calls += 1
-        scored = [
-            (candidate, 1.0 - index * 0.05) for index, candidate in enumerate(candidates)
-        ]
+        scored = [(candidate, 1.0 - index * 0.05) for index, candidate in enumerate(candidates)]
         scored.sort(key=lambda item: (-item[1], str(item[0].chunk.id)))
         return scored[:top_n]
 
@@ -312,15 +308,11 @@ async def test_long_incident_style_query_is_focused_and_retrieves_only_relevant_
 
     service = RetrievalService(FakeRepository([relevant, noise]), config=RAGConfig())
     focused_result = await service.retrieve(org, focused, strategy="sparse")
-    assert [item.source_reference for item in focused_result.records] == [
-        relevant.source_reference
-    ]
+    assert [item.source_reference for item in focused_result.records] == [relevant.source_reference]
     old_result = await service.retrieve(org, old_style, strategy="sparse")
     old_sources = {item.source_reference for item in old_result.records}
     assert noise.source_reference in old_sources
-    assert noise.source_reference not in {
-        item.source_reference for item in focused_result.records
-    }
+    assert noise.source_reference not in {item.source_reference for item in focused_result.records}
 
 
 def test_relevance_threshold_handles_each_signal_and_boundaries() -> None:
@@ -364,9 +356,7 @@ async def test_hybrid_retrieval_accepts_dense_only_semantic_match_like_dense() -
             return []
 
     embedder = FakeEmbedder([1.0, 0.0, 0.0, 0.0])
-    service = RetrievalService(
-        NoSparseRepository([chunk]), config=RAGConfig(), embedder=embedder
-    )
+    service = RetrievalService(NoSparseRepository([chunk]), config=RAGConfig(), embedder=embedder)
     dense = await service.retrieve(org, "semantic meaning", strategy="dense")
     hybrid = await service.retrieve(org, "semantic meaning", strategy="hybrid")
     assert len(dense.records) == 1
@@ -534,9 +524,7 @@ async def test_fixture_evaluation_rejects_non_test_embedder() -> None:
 @pytest.mark.asyncio
 async def test_fixture_evaluation_reports_components_for_all_six_strategies() -> None:
     dataset = load_retrieval_dataset(V1_DATASET)
-    report = await evaluate_dataset(
-        dataset, top_k=3, evaluated_at=datetime(2026, 1, 1, tzinfo=UTC)
-    )
+    report = await evaluate_dataset(dataset, top_k=3, evaluated_at=datetime(2026, 1, 1, tzinfo=UTC))
     assert report.evaluation_mode == "deterministic_test_double"
     assert report.embedding_is_synthetic is True
     assert [item.strategy for item in report.strategies] == list(STRATEGIES)
@@ -580,15 +568,9 @@ def test_v5_dataset_expands_coverage_with_required_categories_and_unanswerable_q
         for query in new_queries
         for chunk in query.relevant_chunks
     )
-    assert all(
-        query.relevant_chunks == []
-        for query in new_queries
-        if query.insufficient_knowledge
-    )
+    assert all(query.relevant_chunks == [] for query in new_queries if query.insufficient_knowledge)
     assert any(len(query.query) > 300 for query in new_queries)
-    assert any(
-        len(query.relevant_chunks) >= 2 for query in new_queries
-    )
+    assert any(len(query.relevant_chunks) >= 2 for query in new_queries)
     dev_queries = {query.query for query in dataset.queries if query.split == "dev"}
     heldout_queries = {query.query for query in dataset.queries if query.split == "heldout"}
     assert not dev_queries & heldout_queries
@@ -600,9 +582,7 @@ async def test_live_evaluation_requires_rag_enabled() -> None:
 
     dataset = load_retrieval_dataset(V1_DATASET)
     with pytest.raises(ValueError, match="RAG must be enabled"):
-        await evaluate_live_dataset(
-            dataset, None, settings=Settings(rag_enabled=False)
-        )
+        await evaluate_live_dataset(dataset, None, settings=Settings(rag_enabled=False))
 
 
 def test_live_cli_routes_through_production_evaluator(monkeypatch, tmp_path) -> None:
